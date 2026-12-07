@@ -46,3 +46,23 @@ AbirQu and AbirQu Studio provide an integrated quantum development environment a
   - Headless server runs over standard I/O (stdio) or binds strictly to `127.0.0.1` with a cryptographically random per-session bearer token.
   - CORS and Host header enforcement reject foreign origins.
 
+### 2.6 Tauri Content Security Policy (CSP), No Remote Code & Updates
+- **Threat**: XSS injection, remote script execution, or unverified auto-update payload delivery inside the desktop webview.
+- **Mitigation**:
+  - Tauri `tauri.conf.json` enforces a strict CSP (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'`) permitting only local bundled assets and Tauri IPC (`ipc:` / `http://ipc.localhost`).
+  - Zero remote code loading or CDN script execution is permitted.
+  - Self-update (`tauri-plugin-updater`) is explicitly disabled until cryptographic release signing keys are provisioned for CI releases.
+
+### 2.7 Opt-In NL2Q Assistant Privacy
+- **Threat**: Unintended leakage of user circuits or code prompts to external LLM services.
+- **Mitigation**:
+  - The NL2Q assistant is strictly **off by default**, requires explicit user opt-in and a session-only user API key, never executes generated circuits automatically, and labels all outputs `"AI-generated, verify"`.
+
+---
+
+## 3. Dependency Audit Posture (v1.2.5)
+- `gui` production NPM dependencies (`npm audit --omit=dev`): 0 vulnerabilities after lockfile remediation.
+- `gui/src-tauri` Rust crates (`cargo audit`): 0 vulnerabilities across Tauri & runtime crates (`cookie`, `serde_json`, `url` upgraded cleanly).
+- Python (`pip-audit`): Run in release gate checks against active virtual environment requirements.
+
+
