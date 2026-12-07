@@ -189,8 +189,10 @@ export default function RunPanel() {
       {/* Execution Parameters */}
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
-          <label className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Shots</label>
+          <label htmlFor="run-panel-shots" className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Shots</label>
           <select
+            id="run-panel-shots"
+            aria-label="Shots"
             value={shots}
             onChange={(e) => setShots(Number(e.target.value))}
             className="w-full bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border)] rounded-md px-2 py-1.5 text-xs focus:border-[var(--border-focus)] outline-none"
@@ -202,8 +204,10 @@ export default function RunPanel() {
         </div>
 
         <div className="space-y-1">
-          <label className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Random Seed</label>
+          <label htmlFor="run-panel-seed" className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Random Seed</label>
           <input
+            id="run-panel-seed"
+            aria-label="Random Seed"
             type="number"
             placeholder="e.g. 42 (optional)"
             value={seed}

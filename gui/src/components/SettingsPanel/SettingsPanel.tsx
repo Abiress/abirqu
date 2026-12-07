@@ -4,7 +4,7 @@ import { useThemeStore } from '../../stores/themeStore';
 
 type Tab = 'general' | 'simulation' | 'hardware' | 'appearance' | 'about';
 type SimulationEngine = 'numpy' | 'gpu' | 'clifford' | 'mps' | 'montecarlo';
-type ThemeOption = 'dark' | 'light' | 'system';
+type ThemeOption = 'dark' | 'light' | 'colorblind' | 'system';
 type AccentColor = 'blue' | 'green' | 'purple' | 'amber' | 'rose';
 
 interface GeneralSettings {
@@ -65,6 +65,7 @@ const ACCENT_COLORS: { key: AccentColor; label: string; value: string }[] = [
 const THEMES: { key: ThemeOption; label: string; desc: string }[] = [
   { key: 'dark', label: 'Dark', desc: 'Dark theme for reduced eye strain' },
   { key: 'light', label: 'Light', desc: 'Light theme for bright environments' },
+  { key: 'colorblind', label: 'High Contrast / Color-Blind', desc: 'Okabe-Ito color-blind-safe high-contrast palette' },
   { key: 'system', label: 'System', desc: 'Follow operating system preference' },
 ];
 
@@ -144,6 +145,8 @@ export default function SettingsPanel() {
       setTheme('dark');
     } else if (appearance.theme === 'light') {
       setTheme('light');
+    } else if (appearance.theme === 'colorblind') {
+      setTheme('colorblind');
     } else {
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       setTheme(prefersDark ? 'dark' : 'light');

@@ -44,6 +44,28 @@
   --glow: rgba(124, 58, 237, 0.1);
 }
 
+/* Okabe-Ito color-blind-safe high-contrast accessible palette */
+[data-theme="colorblind"] {
+  --bg-primary: #000000;
+  --bg-secondary: #0a0a0a;
+  --bg-editor: #000000;
+  --bg-panel: #0d0d0d;
+  --bg-input: #1a1a1a;
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --text-primary: #ffffff;
+  --text-secondary: #e5e7eb;
+  --text-muted: #9ca3af;
+  --accent-primary: #56b4e9;
+  --accent-secondary: #0072b2;
+  --accent-success: #009e73;
+  --accent-warning: #e69f00;
+  --accent-error: #d55e00;
+  --border: rgba(255, 255, 255, 0.25);
+  --border-strong: rgba(255, 255, 255, 0.5);
+  --border-focus: #f0e442;
+  --glow: rgba(86, 180, 233, 0.25);
+}
+
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 body {

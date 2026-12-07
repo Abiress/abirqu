@@ -54,10 +54,10 @@ export default function App() {
   const { theme } = useThemeStore();
 
   useEffect(() => {
-    if (theme === 'light') {
-      document.documentElement.setAttribute('data-theme', 'light');
-    } else {
+    if (theme === 'dark') {
       document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', theme);
     }
   }, [theme]);
 
@@ -190,6 +190,7 @@ export default function App() {
                 <RightTab active={rightPanel === 'debugger'} onClick={() => setRightPanel('debugger')} label="Debugger" />
                 <button
                   onClick={() => setRightCollapsed(true)}
+                  aria-label="Collapse right inspector panel"
                   className="ml-auto px-2 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-error)]"
                 >
                   ✕
@@ -205,6 +206,7 @@ export default function App() {
           ) : (
             <button
               onClick={() => setRightCollapsed(false)}
+              aria-label="Expand right inspector panel"
               className="w-6 flex items-center justify-center border-l border-[var(--border)] bg-[var(--bg-panel)] hover:bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs transition-colors"
             >
               ⟨

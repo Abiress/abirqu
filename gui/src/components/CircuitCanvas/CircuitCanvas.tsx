@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useCallback, useState } from 'react';
 import { useCircuitStore } from '../../stores/circuitStore';
+import { useThemeStore } from '../../stores/themeStore';
 
 const GATE_COLORS: Record<string, string> = {
   H: '#a855f7', X: '#ef4444', Y: '#eab308', Z: '#22c55e',
@@ -8,6 +9,16 @@ const GATE_COLORS: Record<string, string> = {
   Rx: '#ef4444', Ry: '#eab308', Rz: '#22c55e',
   SWAP: '#ef4444', Toffoli: '#c084fc', CCX: '#c084fc',
   Measure: '#f97316', Barrier: '#6b7280',
+};
+
+// Okabe-Ito color-blind-safe gate palette
+const GATE_COLORS_COLORBLIND: Record<string, string> = {
+  H: '#0072B2', X: '#D55E00', Y: '#E69F00', Z: '#009E73',
+  CNOT: '#56B4E9', CX: '#56B4E9', CZ: '#56B4E9',
+  S: '#0072B2', Sdg: '#0072B2', T: '#CC79A7', Tdg: '#CC79A7',
+  Rx: '#D55E00', Ry: '#E69F00', Rz: '#009E73',
+  SWAP: '#D55E00', Toffoli: '#CC79A7', CCX: '#CC79A7',
+  Measure: '#F0E442', Barrier: '#6b7280',
 };
 
 const GATE_PALETTE = [
@@ -40,8 +51,11 @@ export default function CircuitCanvas() {
     numQubits, gates, selectedGate, selectGate,
     addGate, removeGate, hoveredCell, setHoveredCell,
   } = useCircuitStore();
+  const { theme } = useThemeStore();
+  const activePalette = theme === 'colorblind' ? GATE_COLORS_COLORBLIND : GATE_COLORS;
   const [dragOver, setDragOver] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; gateIdx: number } | null>(null);
+  const [kbCursor, setKbCursor] = useState<{ qubit: number; col: number }>({ qubit: 0, col: 0 });
 
   const numCols = Math.max(gates.length + 3, 10);
 
@@ -113,7 +127,7 @@ export default function CircuitCanvas() {
       const q = gate.qubits[0];
       const x = PAD_L + col * COL_W + COL_W / 2;
       const y = PAD_T + q * ROW_H + ROW_H / 2;
-      const color = GATE_COLORS[gate.name] || '#64748b';
+      const color = activePalette[gate.name] || '#64748b';
 
       // Multi-qubit connection line
       if (gate.qubits.length > 1) {
@@ -197,7 +211,7 @@ export default function CircuitCanvas() {
       ctx.fill();
       ctx.globalAlpha = 1;
     }
-  }, [numQubits, gates, hoveredCell, selectedGate, dragOver, numCols]);
+  }, [numQubits, gates, hoveredCell, selectedGate, dragOver, numCols, activePalette]);
 
   useEffect(() => { draw(); }, [draw]);
 
@@ -278,38 +292,92 @@ export default function CircuitCanvas() {
     }
   }, [numQubits, addGate]);
 
+  const handleCanvasKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = { qubit: Math.max(0, kbCursor.qubit - 1), col: kbCursor.col };
+      setKbCursor(next);
+      setHoveredCell(next);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = { qubit: Math.min(numQubits - 1, kbCursor.qubit + 1), col: kbCursor.col };
+      setKbCursor(next);
+      setHoveredCell(next);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = { qubit: kbCursor.qubit, col: Math.max(0, kbCursor.col - 1) };
+      setKbCursor(next);
+      setHoveredCell(next);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = { qubit: kbCursor.qubit, col: Math.min(numCols - 1, kbCursor.col + 1) };
+      setKbCursor(next);
+      setHoveredCell(next);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const gateToPlace = selectedGate || 'H';
+      const isMulti = ['CNOT', 'CX', 'CZ', 'SWAP', 'Toffoli', 'CCX'].includes(gateToPlace);
+      const target = isMulti ? (kbCursor.qubit + 1) % numQubits : undefined;
+      addGate(gateToPlace, kbCursor.qubit, target);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      if (kbCursor.col >= 0 && kbCursor.col < gates.length) {
+        removeGate(kbCursor.qubit, kbCursor.col);
+      } else if (gates.length > 0) {
+        removeGate(kbCursor.qubit, gates.length - 1);
+      }
+    }
+  }, [kbCursor, numQubits, numCols, selectedGate, gates.length, addGate, removeGate, setHoveredCell]);
+
   return (
     <div className="flex flex-col h-full relative">
       {/* Gate Palette */}
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-panel)] backdrop-blur-sm">
+      <div
+        role="toolbar"
+        aria-label="Quantum Gate Palette"
+        className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-panel)] backdrop-blur-sm"
+      >
         <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider mr-1">Gates</span>
         {GATE_PALETTE.map((g) => (
-          <div
+          <button
             key={g.name}
+            type="button"
             draggable
+            aria-label={`Select ${g.desc} gate (${g.name})`}
+            aria-pressed={selectedGate === g.name}
             onDragStart={(e) => e.dataTransfer.setData('gate', g.name)}
             onClick={() => selectGate(selectedGate === g.name ? null : g.name)}
             title={g.desc}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-grab active:cursor-grabbing select-none transition-all duration-150 hover:scale-110 hover:shadow-lg ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-grab active:cursor-grabbing select-none transition-all duration-150 hover:scale-110 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-amber-400 ${
               selectedGate === g.name
                 ? 'ring-2 ring-white/40 scale-110 shadow-lg'
-                : 'opacity-80 hover:opacity-100'
+                : 'opacity-90 hover:opacity-100'
             }`}
             style={{
-              backgroundColor: GATE_COLORS[g.name] || '#64748b',
-              color: '#fff',
-              textShadow: '0 1px 2px rgba(0,0,0,0.3)',
+              backgroundColor: activePalette[g.name] || '#64748b',
+              color: theme === 'colorblind' && g.name === 'Measure' ? '#000' : '#fff',
+              textShadow: theme === 'colorblind' && g.name === 'Measure' ? 'none' : '0 1px 2px rgba(0,0,0,0.45)',
             }}
           >
             {g.name}
-          </div>
+          </button>
         ))}
+        <span aria-live="polite" className="ml-auto text-[10px] font-mono text-[var(--text-muted)]">
+          Cursor: q[{kbCursor.qubit}], col {kbCursor.col}
+        </span>
       </div>
 
-      {/* Canvas */}
-      <div className="flex-1 overflow-auto bg-[var(--bg-editor)]">
+      {/* Keyboard-Accessible Composer Canvas */}
+      <div
+        role="application"
+        tabIndex={0}
+        aria-label="Quantum Circuit Composer Grid. Use arrow keys to navigate, Enter or Space to place selected gate, Delete to remove gate."
+        onKeyDown={handleCanvasKeyDown}
+        className="flex-1 overflow-auto bg-[var(--bg-editor)] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--border-focus)]"
+      >
         <canvas
           ref={canvasRef}
+          aria-label="Quantum circuit diagram canvas"
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoveredCell(null)}
           onClick={handleClick}
