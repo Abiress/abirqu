@@ -511,6 +511,9 @@ export default function PluginsPanel() {
 
   return (
     <div className="flex flex-col h-full">
+      <div className="px-2.5 py-1.5 border-b border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-300">
+        Warning: Plugins are not OS-sandboxed against file or network access. Only install and enable plugins you trust.
+      </div>
       <div className="p-2 border-b border-[var(--border)]">
         <input
           type="text"

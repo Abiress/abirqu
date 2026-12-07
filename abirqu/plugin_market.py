@@ -24,6 +24,7 @@ class PluginManifest:
     description: str = ""
     hooks: Optional[List[str]] = None
     permissions: Optional[List[str]] = None
+    trusted: bool = False
 
 
 class SandboxedNamespace:
@@ -125,8 +126,11 @@ class EventBus:
 
 
 class OutOfProcessPluginHost:
-    """Out-of-process plugin host running plugins in an isolated subprocess.
-    Enforces manifest-declared permissions for filesystem and network.
+    """Out-of-process plugin runner (crash and timeout isolation ONLY — NOT a security sandbox).
+
+    Python plugins execute with full OS access inside their worker subprocess because stdlib
+    modules such as io.open/os.open bypass pure-Python wrappers. Refuses plugins unless
+    manifest.trusted=True is explicitly set; only run plugins from trusted sources.
     """
     def __init__(self, manifest: PluginManifest, source: str):
         self.manifest = manifest
@@ -134,35 +138,23 @@ class OutOfProcessPluginHost:
         self.permissions = set(manifest.permissions or [])
 
     def execute_hook(self, hook: str, data: Any = None) -> Dict[str, Any]:
+        if not getattr(self.manifest, "trusted", False):
+            return {
+                "ok": False,
+                "error": (
+                    "Untrusted plugin refused: out-of-process runner provides crash/timeout isolation only, "
+                    "not OS sandboxing. Only set trusted=True for audited plugins you trust."
+                ),
+            }
+
         import os
         import subprocess
         import sys
         import json
 
-        perms = list(self.permissions)
         wrapper_code = f"""
 import sys, json
 
-manifest_permissions = {perms}
-
-# Restrict network socket connection if not granted
-if "network" not in manifest_permissions:
-    try:
-        import socket
-        def _blocked_connect(*args, **kwargs):
-            raise PermissionError("Network access not granted in plugin manifest")
-        socket.socket.connect = _blocked_connect
-    except Exception:
-        pass
-
-# Restrict filesystem access if not granted
-if "filesystem" not in manifest_permissions:
-    import builtins
-    def _restricted_open(file, *args, **kwargs):
-        raise PermissionError("Filesystem access not granted in plugin manifest")
-    builtins.open = _restricted_open
-
-# Execute plugin source code
 plugin_globals = {{}}
 exec({repr(self.source)}, plugin_globals)
 

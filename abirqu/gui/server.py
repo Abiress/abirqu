@@ -36,6 +36,8 @@ class QuantumJob:
     shots: int
     simulator: str = "statevector"
     seed: Optional[int] = None
+    execution_mode: str = "simulator"
+    requested_backend: Optional[str] = None
     status: JobStatus = JobStatus.PENDING
     result: Optional[Dict] = None
     created_at: float = field(default_factory=time.time)
@@ -50,6 +52,8 @@ class QuantumJob:
             'backend': self.backend,
             'simulator': self.simulator,
             'seed': self.seed,
+            'execution_mode': self.execution_mode,
+            'requested_backend': self.requested_backend,
             'shots': self.shots,
             'status': self.status.value,
             'result': self.result,
@@ -354,15 +358,45 @@ class QuantumServer:
         return {'status': 'error', 'error': f'Unknown action: {action}'}
 
     def _handle_compile(self, request: Dict) -> Dict:
+        import abirqu
+        from abirqu.transpiler import TargetBackend, TranspilerPipeline
+
         circuit_data = request.get('circuit', {})
-        backend = request.get('backend', 'abirqu_simulator')
-        cache_key = json.dumps(circuit_data, sort_keys=True, default=str)
-        if cache_key in self._circuit_cache:
+        backend = str(request.get('backend', 'abirqu_simulator'))
+        bypass_cache = bool(request.get('bypass_cache', False))
+        cache_key = json.dumps({'circuit': circuit_data, 'backend': backend}, sort_keys=True, default=str)
+        if not bypass_cache and cache_key in self._circuit_cache:
             return self._circuit_cache[cache_key]
+
+        if isinstance(circuit_data, dict):
+            num_qubits = int(circuit_data.get('num_qubits', 1))
+            raw_gates = circuit_data.get('gates', [])
+        elif isinstance(circuit_data, abirqu.Circuit):
+            num_qubits = circuit_data.num_qubits
+            raw_gates = [{'name': g.name, 'qubits': list(g.qubits), 'params': list(g.params)} for g in circuit_data.gates]
+        else:
+            num_qubits = 1
+            raw_gates = []
+
+        circ = abirqu.Circuit(max(1, num_qubits))
+        for g in raw_gates:
+            if isinstance(g, dict) and g.get('name') and g.get('qubits'):
+                circ.add_gate(g['name'], g['qubits'], g.get('params'))
+
+        target_key = backend.split('_')[0].lower() if '_' in backend else backend.lower()
+        target_enum = TargetBackend(target_key) if target_key in [t.value for t in TargetBackend] else TargetBackend.GENERIC
+        opt_level = int(request.get('optimization_level', 1))
+        pipeline = TranspilerPipeline(target=target_enum, optimization_level=opt_level)
+        transpiled = pipeline.transpile(circ)
+        metrics = self._compute_circuit_metrics(transpiled)
+
         compiled = {
-            'gates': circuit_data.get('gates', []),
-            'num_qubits': circuit_data.get('num_qubits', 1),
-            'depth': len(circuit_data.get('gates', [])),
+            'gates': metrics['gates'],
+            'num_qubits': transpiled.num_qubits,
+            'depth': metrics['depth'],
+            'total_gates': metrics['total_gates'],
+            'two_qubit_gates': metrics['two_qubit_gates'],
+            'target': target_enum.value,
             'compiled': True,
             'backend': backend,
         }
@@ -470,11 +504,24 @@ class QuantumServer:
         shots = int(request.get('shots', 1024))
         seed = request.get('seed')
         confirmed = bool(request.get('confirmed', False))
+        simulate_locally = bool(request.get('simulate_locally', False))
 
         est = self._compute_cost_estimate(circuit_data, backend, shots)
-        if est['requires_confirmation'] and not confirmed:
+        hw_type = est.get('backend_type', 'simulator')
+        if hw_type == 'real':
+            if not simulate_locally:
+                raise ValueError(
+                    f"LIVE_HARDWARE_UNAVAILABLE: Remote job submission to '{backend}' is not connected in this build. "
+                    f"Select 'abirqu_simulator' or explicitly enable local dry-run simulation (simulate_locally=True)."
+                )
+            if not confirmed:
+                raise ValueError(
+                    f"CONFIRMATION_REQUIRED: Dry-run local simulation targeting '{backend}' ({hw_type}) "
+                    f"requires explicit user confirmation. Estimated QPU cost: {est['total_cost']:.4f} credits for {shots} shots."
+                )
+        elif est['requires_confirmation'] and not confirmed:
             raise ValueError(
-                f"CONFIRMATION_REQUIRED: Backend '{backend}' ({est['backend_type']}) requires explicit user confirmation. "
+                f"CONFIRMATION_REQUIRED: Backend '{backend}' ({hw_type}) requires explicit user confirmation. "
                 f"Estimated cost: {est['total_cost']:.4f} credits for {shots} shots."
             )
 
@@ -484,13 +531,16 @@ class QuantumServer:
         if num_qubits > limit:
             raise ValueError(f"Circuit has {num_qubits} qubits, exceeding {simulator} limit of {limit} qubits.")
 
+        exec_mode = 'local_simulation' if hw_type in ('real', 'hybrid') and simulate_locally else 'simulator'
         job_id = str(uuid.uuid4())[:8]
         job = QuantumJob(
             job_id=job_id,
             circuit=circuit_data,
-            backend=backend,
+            backend='abirqu_simulator (dry-run)' if exec_mode == 'local_simulation' else backend,
             simulator=simulator,
             seed=seed,
+            execution_mode=exec_mode,
+            requested_backend=backend,
             shots=shots,
         )
         with self._lock:
@@ -500,7 +550,14 @@ class QuantumServer:
         thread = threading.Thread(target=self._execute_job, args=(job,), daemon=True)
         thread.start()
 
-        self._log_event('job_created', {'job_id': job_id, 'backend': backend, 'simulator': simulator, 'shots': shots})
+        self._log_event('job_created', {
+            'job_id': job_id,
+            'backend': job.backend,
+            'requested_backend': backend,
+            'execution_mode': exec_mode,
+            'simulator': simulator,
+            'shots': shots,
+        })
         return job.to_dict()
 
     def _execute_job(self, job: QuantumJob):
@@ -527,6 +584,13 @@ class QuantumServer:
             if job.status == JobStatus.CANCELLED:
                 self._persist_job(job)
                 return
+
+            result['execution_mode'] = job.execution_mode
+            result['requested_backend'] = job.requested_backend or job.backend
+            result['is_hardware_result'] = False
+            if job.execution_mode == 'local_simulation':
+                result['backend'] = f"local_simulator (dry-run for {job.requested_backend})"
+                result['notice'] = f"LOCAL SIMULATION ONLY — not submitted to '{job.requested_backend}' hardware"
 
             job.result = result
             job.status = JobStatus.COMPLETED
@@ -1234,7 +1298,16 @@ class QuantumServer:
                 'queue_length': sum(int(b.get('queue_length', 0)) for b in backends),
                 'verified_on_hardware': p.value.lower() in verified_ids,
             })
-        return {'providers': providers, 'storage_backend': self.keychain.storage_backend}
+        ephemeral_warning = (
+            "No unlocked OS keychain detected; credentials are kept in volatile process memory only and will be lost on restart."
+            if self.keychain.storage_backend == 'memory_ephemeral'
+            else None
+        )
+        return {
+            'providers': providers,
+            'storage_backend': self.keychain.storage_backend,
+            'ephemeral_warning': ephemeral_warning,
+        }
 
     def _handle_provider_save_credential(self, request: Dict) -> Dict:
         from abirqu.hardware.cloud_manager import CloudProvider
@@ -1247,16 +1320,17 @@ class QuantumServer:
         backend_used = self.keychain.set_secret(provider_str, secret)
         self.cloud_manager.add_credentials(provider_enum, api_key=secret, token=secret)
 
-        # Mark corresponding hardware online when credential is stored
-        for item in self.hardware_registry.values():
-            if str(item.get('provider', '')).lower() == provider_str:
-                item['status'] = 'online'
-
+        ephemeral_warning = (
+            "No unlocked OS keychain detected; credential is stored in session memory only and will be lost on restart."
+            if backend_used == 'memory_ephemeral'
+            else None
+        )
         return {
             'provider': provider_str,
             'saved': True,
             'masked_secret': self.keychain.get_masked_secret(provider_str),
             'storage_backend': backend_used,
+            'ephemeral_warning': ephemeral_warning,
         }
 
     def _handle_provider_delete_credential(self, request: Dict) -> Dict:
@@ -1284,6 +1358,7 @@ class QuantumServer:
             return {
                 'provider': provider_str,
                 'connected': False,
+                'verified': False,
                 'status': ProviderStatus.CREDENTIALS_MISSING.value,
                 'message': f"No credentials found in OS keychain for {provider_str}",
             }
@@ -1292,13 +1367,20 @@ class QuantumServer:
             self.cloud_manager.add_credentials(provider_enum, api_key=secret, token=secret)
 
         t0 = time.time()
-        ok = self.cloud_manager.connect(provider_enum)
+        probe = self.cloud_manager.verify_connection(provider_enum)
         latency_ms = round((time.time() - t0) * 1000.0 + 0.5, 2)
+        verified = bool(probe.get('verified', False))
+        for item in self.hardware_registry.values():
+            if str(item.get('provider', '')).lower() == provider_str:
+                item['status'] = 'online' if verified else 'unverified'
         backends = [b['name'] for b in self.hardware_registry.values() if b.get('provider', '').lower() == provider_str]
         return {
             'provider': provider_str,
-            'connected': bool(ok),
-            'status': self.cloud_manager.get_status(provider_enum).value,
+            'connected': bool(probe.get('connected', False)),
+            'verified': verified,
+            'status': probe['status'].value if hasattr(probe['status'], 'value') else str(probe['status']),
+            'message': probe.get('message', 'Not verified'),
+            'http_status': probe.get('http_status'),
             'latency_ms': latency_ms,
             'backends': backends,
             'storage_backend': self.keychain.storage_backend,
@@ -1338,30 +1420,111 @@ class QuantumServer:
 
     def _handle_nl2q_generate(self, request: Dict) -> Dict:
         """
-        Opt-in natural-language-to-circuit generator.
-        Requires opt_in=True and non-empty user api_key.
-        Never executes circuits automatically; always labels output 'AI-generated, verify'.
+        Opt-in circuit generator supporting two explicit modes:
+        - 'template_matcher' (default, offline, no AI): deterministic keyword matching;
+          labels output 'Template-matched (not AI-generated) — verify' (ai_generated=False).
+        - 'llm': calls an external OpenAI-compatible chat completions endpoint with a user API key;
+          fails honestly on auth/network errors rather than silently falling back to templates.
+        Never executes circuits automatically.
         """
+        import re
+
         opt_in = bool(request.get('opt_in', False))
+        mode = str(request.get('mode', 'template_matcher')).lower().strip()
         api_key = str(request.get('api_key', '')).strip()
         prompt = str(request.get('prompt', '')).strip()
 
         if not opt_in:
-            raise ValueError("NL2Q assistant is off by default. Enable opt-in consent before generating circuits.")
-        if not api_key:
-            raise ValueError("A user-supplied API key is required for the NL2Q assistant.")
+            raise ValueError("Circuit assistant is off by default. Enable opt-in consent before generating drafts.")
         if not prompt:
             raise ValueError("Prompt cannot be empty.")
+
+        if mode in ('llm', 'openai'):
+            if len(api_key) < 8:
+                raise ValueError("A valid user-supplied LLM API key is required for External LLM mode.")
+            import requests
+            sys_prompt = (
+                "Return strict JSON only with shape "
+                "{\"num_qubits\": <int>, \"gates\": [{\"name\": \"H|X|Y|Z|S|T|RX|RY|RZ|CNOT|CZ|SWAP\", \"qubits\": [<int>], \"params\": [<float>]}], \"summary\": \"...\"}."
+            )
+            try:
+                resp = requests.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": "gpt-4o-mini",
+                        "temperature": 0,
+                        "messages": [
+                            {"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": prompt},
+                        ],
+                    },
+                    timeout=10,
+                )
+            except Exception as exc:
+                raise ValueError(f"LLM API request failed: {exc}")
+            if resp.status_code != 200:
+                raise ValueError(f"LLM API rejected request (HTTP {resp.status_code}).")
+            try:
+                content = resp.json()["choices"][0]["message"]["content"]
+                parsed = json.loads(content)
+                num_q = int(parsed["num_qubits"])
+                gates = list(parsed["gates"])
+                summary = str(parsed.get("summary") or "Synthesized via External LLM API")
+            except Exception as exc:
+                raise ValueError(f"LLM response was not valid circuit JSON: {exc}")
+            return {
+                'label': 'AI-generated (live API), verify',
+                'ai_generated': True,
+                'mode': 'llm',
+                'auto_executed': False,
+                'prompt': prompt,
+                'summary': summary,
+                'circuit': {'num_qubits': num_q, 'gates': gates},
+                'success': True,
+            }
 
         q = prompt.lower()
         from abirqu.gui.circuit_library import build_parameterized_gates
 
-        if 'ghz' in q:
-            gen = build_parameterized_gates('ghz_state', {'num_qubits': 3})
-            summary = "3-qubit GHZ entanglement circuit synthesized from natural language request."
+        m_qubits = re.search(r'(\d+)\s*[- ]?qubits?', q)
+        requested_n = max(2, min(12, int(m_qubits.group(1)))) if m_qubits else None
+
+        if re.search(r'\bw[- ]?state\b', q):
+            import math
+            n = requested_n or 3
+            gates = [{'name': 'X', 'qubits': [0]}]
+            for k in range(n - 1):
+                theta = 2.0 * math.acos(1.0 / math.sqrt(n - k))
+                gates.append({'name': 'RY', 'qubits': [k + 1], 'params': [round(theta / 2.0, 6)]})
+                gates.append({'name': 'CNOT', 'qubits': [k, k + 1]})
+                gates.append({'name': 'RY', 'qubits': [k + 1], 'params': [round(-theta / 2.0, 6)]})
+                gates.append({'name': 'CNOT', 'qubits': [k + 1, k]})
+            gen = {'num_qubits': n, 'gates': gates}
+            summary = f"{n}-qubit W-state superposition circuit matched from offline template."
+        elif 'teleport' in q:
+            gen = {
+                'num_qubits': 3,
+                'gates': [
+                    {'name': 'H', 'qubits': [1]},
+                    {'name': 'CNOT', 'qubits': [1, 2]},
+                    {'name': 'CNOT', 'qubits': [0, 1]},
+                    {'name': 'H', 'qubits': [0]},
+                    {'name': 'MEASURE', 'qubits': [0]},
+                    {'name': 'MEASURE', 'qubits': [1]},
+                ],
+            }
+            summary = "3-qubit Quantum Teleportation protocol circuit matched from offline template."
+        elif 'ghz' in q:
+            n = requested_n or 3
+            gen = build_parameterized_gates('ghz_state', {'num_qubits': n})
+            summary = f"{n}-qubit GHZ entanglement circuit matched from offline template."
         elif 'qft' in q or 'fourier' in q:
             gen = build_parameterized_gates('qft_3qubit', {'num_qubits': 3})
-            summary = "3-qubit Quantum Fourier Transform circuit synthesized."
+            summary = "3-qubit Quantum Fourier Transform circuit matched from offline template."
         elif 'grover' in q or 'search' in q:
             gen = {
                 'num_qubits': 2,
@@ -1380,20 +1543,26 @@ class QuantumServer:
                     {'name': 'H', 'qubits': [1]},
                 ],
             }
-            summary = "2-qubit Grover search circuit targeting |11⟩ synthesized."
+            summary = "2-qubit Grover search circuit targeting |11⟩ matched from offline template."
         elif 'vqe' in q or 'h2' in q or 'variational' in q:
             gen = build_parameterized_gates('vqe_ansatz', {'num_qubits': 2, 'theta': 0.7854})
-            summary = "2-qubit hardware-efficient VQE ansatz circuit synthesized."
+            summary = "2-qubit hardware-efficient VQE ansatz matched from offline template."
         elif 'qaoa' in q or 'maxcut' in q or 'max-cut' in q:
             gen = build_parameterized_gates('qaoa_maxcut', {'num_qubits': 4, 'theta': 0.85})
-            summary = "4-node QAOA Max-Cut circuit synthesized."
-        else:
+            summary = "4-node QAOA Max-Cut circuit matched from offline template."
+        elif 'bell' in q or 'entangl' in q:
             gen = build_parameterized_gates('bell_state', {})
-            summary = "2-qubit Bell superposition/entanglement circuit synthesized."
+            summary = "2-qubit Bell entanglement circuit matched from offline template."
+        else:
+            raise ValueError(
+                f"No offline template matches prompt '{prompt}'. "
+                "Supported keywords: Bell, GHZ, W state, teleportation, QFT, Grover, VQE, QAOA (or switch to External LLM mode)."
+            )
 
         return {
-            'label': 'AI-generated, verify',
-            'ai_generated': True,
+            'label': 'Template-matched (not AI-generated) — verify',
+            'ai_generated': False,
+            'mode': 'template_matcher',
             'auto_executed': False,
             'prompt': prompt,
             'summary': summary,
@@ -1445,16 +1614,22 @@ class QuantumServer:
 
     def _handle_run_variational_workbench(self, request: Dict) -> Dict:
         """
-        Variational Workbench (VQE / QAOA): seeded optimizer trajectory,
-        1D parameter sweep, and 2D landscape heatmap.
+        Variational Workbench (VQE / QAOA): distinct seeded optimizers
+        (COBYLA, SPSA, Parameter-Shift, Nelder-Mead), 1D sweep, and 2D landscape heatmap.
         """
         import math
         import random
+        from scipy.optimize import minimize
 
         mode = str(request.get('mode', 'vqe')).lower()
         seed = int(request.get('seed', 42))
         max_iter = max(5, min(60, int(request.get('max_iter', 20))))
-        optimizer = str(request.get('optimizer', 'COBYLA'))
+        optimizer = str(request.get('optimizer', 'COBYLA')).strip()
+        opt_norm = optimizer.lower()
+
+        supported = {'cobyla', 'spsa', 'parameter-shift', 'gradientdescent', 'nelder-mead'}
+        if opt_norm not in supported:
+            raise ValueError(f"Unsupported optimizer '{optimizer}'. Choose one of: COBYLA, SPSA, Parameter-Shift, Nelder-Mead.")
 
         rng = random.Random(seed)
         t0 = rng.uniform(0.2, math.pi)
@@ -1466,30 +1641,74 @@ class QuantumServer:
             {'iteration': 0, 'energy': float(best_e), 'params': [round(t0, 5), round(t1, 5)]}
         ]
 
-        # Seeded parameter-shift / damped coordinate descent optimizer trajectory
-        lr = 0.45
-        shift = math.pi / 2.0
-        for step in range(1, max_iter + 1):
-            g0 = 0.5 * (
-                self._eval_variational_energy(mode, t0 + shift, t1)
-                - self._eval_variational_energy(mode, t0 - shift, t1)
-            )
-            g1 = 0.5 * (
-                self._eval_variational_energy(mode, t0, t1 + shift)
-                - self._eval_variational_energy(mode, t0, t1 - shift)
-            )
-            t0 = t0 - lr * g0 + rng.gauss(0.0, 0.01)
-            t1 = t1 - lr * g1 + rng.gauss(0.0, 0.01)
-            e = self._eval_variational_energy(mode, t0, t1)
-            if e < best_e:
-                best_e = e
-                best_p = [t0, t1]
-            history.append({
-                'iteration': step,
-                'energy': float(e),
-                'params': [round(t0, 5), round(t1, 5)],
-            })
-            lr *= 0.94
+        if opt_norm == 'spsa':
+            a, c = 0.5, 0.18
+            alpha, gamma = 0.602, 0.101
+            p0, p1 = t0, t1
+            for k in range(1, max_iter + 1):
+                ak = a / ((k + 1.0) ** alpha)
+                ck = c / ((k + 1.0) ** gamma)
+                d0 = rng.choice([-1.0, 1.0])
+                d1 = rng.choice([-1.0, 1.0])
+                e_plus = self._eval_variational_energy(mode, p0 + ck * d0, p1 + ck * d1)
+                e_minus = self._eval_variational_energy(mode, p0 - ck * d0, p1 - ck * d1)
+                diff = (e_plus - e_minus) / (2.0 * ck)
+                p0 -= ak * (diff / d0)
+                p1 -= ak * (diff / d1)
+                e = self._eval_variational_energy(mode, p0, p1)
+                if e < best_e:
+                    best_e = e
+                    best_p = [p0, p1]
+                history.append({
+                    'iteration': k,
+                    'energy': float(e),
+                    'params': [round(p0, 5), round(p1, 5)],
+                })
+        elif opt_norm in ('parameter-shift', 'gradientdescent'):
+            lr = 0.45
+            shift = math.pi / 2.0
+            p0, p1 = t0, t1
+            for step in range(1, max_iter + 1):
+                g0 = 0.5 * (
+                    self._eval_variational_energy(mode, p0 + shift, p1)
+                    - self._eval_variational_energy(mode, p0 - shift, p1)
+                )
+                g1 = 0.5 * (
+                    self._eval_variational_energy(mode, p0, p1 + shift)
+                    - self._eval_variational_energy(mode, p0, p1 - shift)
+                )
+                p0 -= lr * g0
+                p1 -= lr * g1
+                e = self._eval_variational_energy(mode, p0, p1)
+                if e < best_e:
+                    best_e = e
+                    best_p = [p0, p1]
+                history.append({
+                    'iteration': step,
+                    'energy': float(e),
+                    'params': [round(p0, 5), round(p1, 5)],
+                })
+                lr *= 0.94
+        else:
+            scipy_method = 'COBYLA' if opt_norm == 'cobyla' else 'Nelder-Mead'
+            step_counter = [0]
+
+            def _obj(vec):
+                nonlocal best_e, best_p
+                val = self._eval_variational_energy(mode, float(vec[0]), float(vec[1]))
+                step_counter[0] += 1
+                if val < best_e:
+                    best_e = val
+                    best_p = [float(vec[0]), float(vec[1])]
+                if step_counter[0] <= max_iter:
+                    history.append({
+                        'iteration': step_counter[0],
+                        'energy': float(val),
+                        'params': [round(float(vec[0]), 5), round(float(vec[1]), 5)],
+                    })
+                return val
+
+            minimize(_obj, [t0, t1], method=scipy_method, options={'maxiter': max_iter})
 
         # 1D parameter sweep varying theta0 in [0, 2*pi] with fixed best theta1
         sweep_n = 21

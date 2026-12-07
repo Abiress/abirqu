@@ -91,16 +91,16 @@ describe('Phase 5 Full-IDE End-to-End Workflow (Live Python server_headless.py)'
     const closeBtns = screen.getAllByRole('button', { name: '✕' });
     fireEvent.click(closeBtns[closeBtns.length - 1]);
 
-    // 6. Submit to mock cloud provider (ionq_aria) with cost confirmation
+    // 6. Attempt dry-run submission on ionq_aria profile with explicit local-simulation confirmation
     fireEvent.click(screen.getByRole('button', { name: /HW/i }));
     useHardwareStore.getState().selectBackend('ionq_aria');
     const submitBtn = await screen.findByRole('button', { name: /Estimate & Submit Job/i });
     fireEvent.click(submitBtn);
-    const confirmBtn = await screen.findByRole('button', { name: /Confirm & Submit/i });
+    const confirmBtn = await screen.findByRole('button', { name: /Run Local Simulation/i });
     fireEvent.click(confirmBtn);
     await waitFor(
       () => {
-        expect(screen.getByText(/Submitted .* to ionq_aria/i)).toBeInTheDocument();
+        expect(screen.getByText(/LOCAL SIMULATION ONLY/i)).toBeInTheDocument();
       },
       { timeout: 10000 }
     );

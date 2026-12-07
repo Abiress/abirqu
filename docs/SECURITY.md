@@ -24,14 +24,11 @@ AbirQu and AbirQu Studio provide an integrated quantum development environment a
   - Both the workspace root and target path are resolved using canonical path resolution (`canonicalize`).
   - Access is denied if the resolved canonical target path does not strictly start with the canonical workspace root prefix.
 
-### 2.3 Plugin Sandboxing & Out-of-Process Isolation
-- **Threat**: Untrusted plugins attempting unauthorized network exfiltration, file system modification, or denial-of-service loops.
-- **Mitigation**:
-  - Plugins run out-of-process using `OutOfProcessPluginHost` in an isolated Python subprocess.
-  - Plugins declare explicit permissions in `PluginManifest`:
-    - `filesystem`: Required to open or write files. Without this, standard I/O and file access are blocked with `PermissionError`.
-    - `network`: Required for socket connections. Without this, network socket creation/connect is blocked with `PermissionError`.
-  - Hard 5-second execution timeout per hook prevents hung threads or infinite loops.
+### 2.3 Plugin Process Isolation (Trusted Plugins Only — Not a Security Sandbox)
+- **Threat**: Buggy plugins crashing or hanging the IDE process, or untrusted plugin code attempting unauthorized filesystem/network access.
+- **Boundary & Trust Model**:
+  - Plugins run out-of-process using `OutOfProcessPluginHost` in a worker subprocess solely for **crash containment and a hard 5-second timeout per hook**.
+  - Pure-Python monkeypatches (`builtins.open`, `socket.connect`) can be bypassed via stdlib modules (`io.open`, `os.open`, `ctypes`); therefore `OutOfProcessPluginHost` is **NOT a security sandbox** and refuses any plugin unless `PluginManifest.trusted=True` is explicitly acknowledged. Only install and run plugins from trusted sources.
 
 ### 2.4 Credential Protection & Hardware Jobs
 - **Threat**: Hardware tokens (IBM Quantum, AWS Braket, Rigetti) leaking into source control, logs, or plain-text files.

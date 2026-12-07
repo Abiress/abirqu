@@ -264,6 +264,7 @@ class TestPluginDiscovery:
             description="test plugin",
             hooks=["run"],
             permissions=[],
+            trusted=True,
         )
         code = "def on_run(data): return data"
         result = registry.register(manifest, code)

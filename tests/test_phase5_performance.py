@@ -32,9 +32,11 @@ def test_20_qubit_compile_latency_under_100ms():
         + [{"name": "CNOT", "qubits": [i, i + 1]} for i in range(19)],
     }
     t0 = time.perf_counter()
-    resp = srv.handle_request({"action": "compile", "circuit": c20})
+    resp = srv.handle_request({"action": "compile", "circuit": c20, "bypass_cache": True})
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     assert resp["status"] == "ok"
+    assert resp["data"]["total_gates"] == 39
+    assert resp["data"]["depth"] == 20
     assert elapsed_ms < 100.0, f"20-qubit compile exceeded 100ms: {elapsed_ms:.2f} ms"
 
 

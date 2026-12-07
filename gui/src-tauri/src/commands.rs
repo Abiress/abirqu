@@ -24,6 +24,9 @@ pub struct JobInfo {
     pub job_id: String,
     pub status: String,
     pub backend: String,
+    pub simulator: String,
+    pub execution_mode: String,
+    pub requested_backend: Option<String>,
     pub shots: u32,
     pub result: Option<Value>,
     pub progress: f64,
@@ -79,6 +82,9 @@ fn parse_job(data: &Value) -> JobInfo {
         job_id: data["job_id"].as_str().unwrap_or("").to_string(),
         status: data["status"].as_str().unwrap_or("pending").to_string(),
         backend: data["backend"].as_str().unwrap_or("").to_string(),
+        simulator: data["simulator"].as_str().unwrap_or("statevector").to_string(),
+        execution_mode: data["execution_mode"].as_str().unwrap_or("simulator").to_string(),
+        requested_backend: data["requested_backend"].as_str().map(|s| s.to_string()),
         shots: data["shots"].as_u64().unwrap_or(1024) as u32,
         result: data.get("result").cloned(),
         progress: data["progress"].as_f64().unwrap_or(0.0),
@@ -170,6 +176,7 @@ pub async fn execute_circuit(
     seed: Option<u64>,
     noise: Option<Value>,
     confirmed: Option<bool>,
+    simulate_locally: Option<bool>,
 ) -> Result<JobInfo, String> {
     let mut params = json!({
         "circuit": circuit,
@@ -177,6 +184,7 @@ pub async fn execute_circuit(
         "simulator": simulator.unwrap_or_else(|| "statevector".to_string()),
         "shots": shots.unwrap_or(1024),
         "confirmed": confirmed.unwrap_or(false),
+        "simulate_locally": simulate_locally.unwrap_or(false),
     });
     if let Some(s) = seed {
         if let Some(obj) = params.as_object_mut() {
@@ -396,12 +404,14 @@ pub async fn nl2q_generate(
     bridge: State<'_, PythonBridge>,
     prompt: String,
     opt_in: bool,
-    api_key: String,
+    api_key: Option<String>,
+    mode: Option<String>,
 ) -> Result<Value, String> {
     let resp = send_request(&bridge, "nl2q_generate", json!({
         "prompt": prompt,
         "opt_in": opt_in,
-        "api_key": api_key,
+        "api_key": api_key.unwrap_or_default(),
+        "mode": mode.unwrap_or_else(|| "template_matcher".to_string()),
     }))?;
     extract_data(resp)
 }
@@ -895,6 +905,9 @@ fn resolve_in_workspace(path: Option<String>) -> Result<PathBuf, String> {
     let target = match path {
         Some(ref p) if !p.trim().is_empty() => {
             let p_buf = PathBuf::from(p);
+            if p_buf.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return Err(format!("Access denied: parent directory traversal ('..') not permitted in '{}'", p));
+            }
             let combined = if p_buf.is_absolute() {
                 p_buf
             } else {
@@ -911,25 +924,23 @@ fn resolve_in_workspace(path: Option<String>) -> Result<PathBuf, String> {
                     if let Some(parent) = existing_ancestor.parent() {
                         existing_ancestor = parent.to_path_buf();
                     } else {
-                        break;
+                        return Err(format!("Access denied: no existing ancestor for '{}'", p));
                     }
                 } else {
-                    break;
+                    return Err(format!("Access denied: invalid path '{}'", p));
                 }
             }
 
-            // Canonicalize the existing ancestor to resolve all symlinks and '..'
-            let can_ancestor = if existing_ancestor.exists() {
-                existing_ancestor.canonicalize().map_err(|e| format!("Invalid path '{}': {}", p, e))?
-            } else {
-                root.clone()
-            };
+            // Canonicalize the existing ancestor to resolve all symlinks
+            let can_ancestor = existing_ancestor
+                .canonicalize()
+                .map_err(|e| format!("Invalid path '{}': {}", p, e))?;
 
             if !can_ancestor.starts_with(&root) {
                 return Err(format!("Access denied: path escapes workspace root '{}'", root.display()));
             }
 
-            // Reassemble trailing path parts (preventing any '..' or '.')
+            // Reassemble trailing path parts (preventing any '.' or '..')
             trailing_parts.reverse();
             let mut resolved = can_ancestor;
             for part in trailing_parts {
@@ -1016,5 +1027,136 @@ fn extract_data(resp: Value) -> Result<Value, String> {
         Ok(resp["data"].clone())
     } else {
         Err(resp["error"].as_str().unwrap_or("Unknown error").to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn resolve_in_workspace_blocks_traversal_and_allows_nested_paths() {
+        let root = get_canonical_workspace_root().expect("canonical workspace root");
+
+        // Relative valid file inside workspace (even if not yet created)
+        let ok_path = resolve_in_workspace(Some("target/test_nonexistent_circuit.py".to_string()))
+            .expect("nested non-existent workspace path should resolve");
+        assert!(ok_path.starts_with(&root));
+
+        // Traversal and outside-workspace absolute paths must be denied
+        assert!(resolve_in_workspace(Some("../../etc/passwd".to_string())).is_err());
+        assert!(resolve_in_workspace(Some("target/nonexistent_dir/../escape.txt".to_string())).is_err());
+        let outside = std::env::temp_dir().join("outside_abirqu_test.txt");
+        assert!(resolve_in_workspace(Some(outside.to_string_lossy().to_string())).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_in_workspace_blocks_escaping_symlink() {
+        use std::os::unix::fs::symlink;
+        let root = get_canonical_workspace_root().expect("canonical workspace root");
+        let scratch = root.join("target").join("test_symlink_guard");
+        let _ = fs::remove_dir_all(&scratch);
+        fs::create_dir_all(&scratch).unwrap();
+
+        let escape_link = scratch.join("escape_tmp");
+        symlink("/tmp", &escape_link).unwrap();
+        let res = resolve_in_workspace(Some(escape_link.join("secret.txt").to_string_lossy().to_string()));
+        let _ = fs::remove_dir_all(&scratch);
+        assert!(res.is_err(), "symlink pointing outside workspace must be rejected");
+    }
+
+    #[tokio::test]
+    async fn workspace_file_commands_roundtrip() {
+        let root = get_canonical_workspace_root().expect("canonical workspace root");
+        let test_rel_dir = "target/test_rust_cmds";
+        let test_rel_file = "target/test_rust_cmds/bell.py";
+        let _ = fs::remove_dir_all(root.join(test_rel_dir));
+
+        let written = write_workspace_file(test_rel_file.to_string(), "print('bell')\n".to_string())
+            .await
+            .expect("write_workspace_file should succeed");
+        assert!(written);
+
+        let listing = list_directory(Some(test_rel_dir.to_string()))
+            .await
+            .expect("list_directory should succeed");
+        let entries = listing["entries"].as_array().expect("entries array");
+        assert!(entries.iter().any(|e| e["name"] == "bell.py"));
+
+        let read_back = read_workspace_file(test_rel_file.to_string())
+            .await
+            .expect("read_workspace_file should succeed");
+        assert_eq!(read_back, "print('bell')\n");
+
+        let _ = fs::remove_dir_all(root.join(test_rel_dir));
+    }
+
+    #[test]
+    fn python_bridge_live_ipc_and_hardware_guard_roundtrip() {
+        let bridge = PythonBridge::new();
+        bridge.start().expect("PythonBridge should start live server_headless");
+
+        // 1. Real compile action
+        let comp = bridge
+            .request(&json!({
+                "action": "compile",
+                "bypass_cache": true,
+                "circuit": {
+                    "num_qubits": 2,
+                    "gates": [
+                        {"name": "H", "qubits": [0]},
+                        {"name": "CNOT", "qubits": [0, 1]}
+                    ]
+                }
+            }))
+            .expect("compile request");
+        assert_eq!(comp["status"], "ok");
+        assert_eq!(comp["data"]["compiled"], true);
+
+        // 2. Real backend submission without simulate_locally must fail cleanly
+        let blocked = bridge
+            .request(&json!({
+                "action": "execute",
+                "backend": "ionq_aria",
+                "shots": 64,
+                "confirmed": true,
+                "circuit": {"num_qubits": 2, "gates": [{"name": "H", "qubits": [0]}]}
+            }))
+            .expect("execute request returns JSON error envelope");
+        assert_eq!(blocked["status"], "error");
+        assert!(blocked["error"].as_str().unwrap_or("").contains("LIVE_HARDWARE_UNAVAILABLE"));
+
+        // 3. Simulator execution works end-to-end through parse_job
+        let exec = bridge
+            .request(&json!({
+                "action": "execute",
+                "backend": "abirqu_simulator",
+                "simulator": "statevector",
+                "shots": 64,
+                "circuit": {
+                    "num_qubits": 2,
+                    "gates": [
+                        {"name": "H", "qubits": [0]},
+                        {"name": "CNOT", "qubits": [0, 1]}
+                    ]
+                }
+            }))
+            .expect("simulator execute request");
+        assert_eq!(exec["status"], "ok");
+        let job = parse_job(&exec["data"]);
+        assert!(!job.job_id.is_empty());
+        assert_eq!(job.execution_mode, "simulator");
+
+        // 4. Tutorials listing finds repository/packaged tutorials
+        let tuts = bridge
+            .request(&json!({"action": "list_tutorials"}))
+            .expect("list_tutorials request");
+        assert_eq!(tuts["status"], "ok");
+        let total = tuts["data"]["total"].as_u64().unwrap_or(0);
+        assert!(Path::new("../../tutorials").is_dir() && total >= 200 || total == tuts["data"]["tutorials"].as_array().map(|a| a.len() as u64).unwrap_or(0));
+
+        bridge.stop().expect("PythonBridge stop");
     }
 }

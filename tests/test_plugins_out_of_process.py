@@ -1,15 +1,15 @@
-"""Tests for out-of-process plugin isolation and permission enforcement."""
-import pytest
+"""Tests for out-of-process plugin isolation (trusted plugins only — not a security sandbox)."""
 from abirqu.plugin_market import PluginManifest, OutOfProcessPluginHost
 
 
-def test_plugin_execution_success():
+def test_plugin_execution_success_when_trusted():
     manifest = PluginManifest(
         name="test_plugin",
         version="1.0.0",
-        description="A test plugin",
+        description="A trusted test plugin",
         author="Abir Maheshwari",
         permissions=[],
+        trusted=True,
     )
     code = """
 def on_circuit_compile(data):
@@ -25,9 +25,10 @@ def test_plugin_missing_hook():
     manifest = PluginManifest(
         name="test_plugin",
         version="1.0.0",
-        description="A test plugin",
+        description="A trusted test plugin",
         author="Abir Maheshwari",
         permissions=[],
+        trusted=True,
     )
     code = "x = 42"
     host = OutOfProcessPluginHost(manifest, code)
@@ -36,65 +37,68 @@ def test_plugin_missing_hook():
     assert res["result"] is None
 
 
-def test_plugin_blocks_filesystem_without_permission():
+def test_untrusted_plugin_is_refused_without_claiming_sandbox():
     manifest = PluginManifest(
-        name="unauthorized_fs",
+        name="untrusted_io_reader",
         version="1.0.0",
-        description="Attempts FS access",
-        author="Abir Maheshwari",
+        description="Attempts io.open without trust flag",
+        author="unknown",
         permissions=[],
+        trusted=False,
     )
     code = """
+import io
+
 def on_run(data):
-    with open("/tmp/should_fail.txt", "w") as f:
-        f.write("hello")
-    return "written"
+    with io.open("README.md", "r") as f:
+        return f.read(32)
 """
     host = OutOfProcessPluginHost(manifest, code)
     res = host.execute_hook("run", {})
     assert res["ok"] is False
-    assert "PermissionError" in res["error"] or "Filesystem access not granted" in res["error"]
+    assert "Untrusted plugin refused" in res["error"]
+    assert "not OS sandboxing" in res["error"]
 
 
-def test_plugin_allows_filesystem_with_permission(tmp_path):
+def test_trusted_plugin_runs_in_isolated_process(tmp_path):
     manifest = PluginManifest(
-        name="authorized_fs",
+        name="trusted_worker",
         version="1.0.0",
-        description="Attempts FS access",
+        description="Trusted worker plugin",
         author="Abir Maheshwari",
         permissions=["filesystem"],
+        trusted=True,
     )
     target = str(tmp_path / "allowed.txt")
     code = f"""
+import os
+
 def on_run(data):
     with open({repr(target)}, "w") as f:
-        f.write("allowed_content")
-    return "ok"
+        f.write("trusted_ok")
+    return os.getpid()
 """
     host = OutOfProcessPluginHost(manifest, code)
     res = host.execute_hook("run", {})
     assert res["ok"] is True
-    assert res["result"] == "ok"
-    assert (tmp_path / "allowed.txt").read_text() == "allowed_content"
+    import os
+    assert res["result"] != os.getpid()
+    assert (tmp_path / "allowed.txt").read_text() == "trusted_ok"
 
 
-def test_plugin_blocks_network_without_permission():
+def test_trusted_plugin_crash_does_not_crash_host():
     manifest = PluginManifest(
-        name="unauthorized_net",
+        name="crashing_plugin",
         version="1.0.0",
-        description="Attempts socket connect",
+        description="Raises unhandled runtime error in subprocess",
         author="Abir Maheshwari",
-        permissions=[],
+        trusted=True,
     )
     code = """
-import socket
-
 def on_run(data):
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.connect(("127.0.0.1", 80))
-    return "connected"
+    raise RuntimeError("plugin worker exploded")
 """
     host = OutOfProcessPluginHost(manifest, code)
     res = host.execute_hook("run", {})
     assert res["ok"] is False
-    assert "PermissionError" in res["error"] or "Network access not granted" in res["error"]
+    assert "plugin worker exploded" in res["error"]

@@ -12,15 +12,17 @@ interface GeneratedDraft {
 const EXAMPLE_PROMPTS = [
   'Create a 2-qubit Bell entanglement circuit',
   'Create a 3-qubit GHZ state',
+  'Create a W state on 5 qubits',
+  'Quantum teleportation circuit',
   'Build a 3-qubit Quantum Fourier Transform',
-  'Generate a 2-qubit Grover search circuit',
 ];
 
 export default function AskQuantumPanel() {
   const { loadFromTemplate } = useCircuitStore();
 
-  // Strictly OFF by default, requires opt-in consent and user-supplied API key
+  // Strictly OFF by default, requires opt-in consent
   const [optInEnabled, setOptInEnabled] = useState<boolean>(false);
+  const [mode, setMode] = useState<'template_matcher' | 'llm'>('template_matcher');
   const [apiKey, setApiKey] = useState<string>('');
   const [prompt, setPrompt] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -28,19 +30,20 @@ export default function AskQuantumPanel() {
   const [draft, setDraft] = useState<GeneratedDraft | null>(null);
   const [loadedToast, setLoadedToast] = useState<boolean>(false);
 
-  const canGenerate = optInEnabled && apiKey.trim().length > 0 && prompt.trim().length > 0 && !loading;
+  const keyReady = mode === 'template_matcher' || apiKey.trim().length >= 8;
+  const canGenerate = optInEnabled && keyReady && prompt.trim().length > 0 && !loading;
 
   const handleGenerate = async (customPrompt?: string) => {
     const q = (customPrompt ?? prompt).trim();
-    if (!optInEnabled || !apiKey.trim() || !q) return;
+    if (!optInEnabled || !keyReady || !q) return;
 
     setError(null);
     setLoading(true);
     setLoadedToast(false);
     try {
-      const res = await api.nl2qGenerate(q, optInEnabled, apiKey.trim());
+      const res = await api.nl2qGenerate(q, optInEnabled, apiKey.trim(), mode);
       setDraft({
-        label: res.label || 'AI-generated, verify',
+        label: res.label || 'Template-matched (not AI-generated) — verify',
         summary: res.summary,
         circuit: res.circuit,
         prompt: res.prompt,
@@ -64,9 +67,9 @@ export default function AskQuantumPanel() {
       <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
         <div className="flex items-center gap-2">
           <span className="text-[var(--accent-primary)] font-bold text-sm">Q</span>
-          <span className="font-bold text-[var(--text-primary)]">NL2Q Circuit Assistant</span>
+          <span className="font-bold text-[var(--text-primary)]">Template Circuit Matcher &amp; LLM</span>
           <span className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] text-[9px] font-mono text-[var(--text-muted)]">
-            Optional · Opt-In
+            {mode === 'template_matcher' ? 'Offline Pattern Matcher' : 'External LLM API'}
           </span>
         </div>
         <label className="flex items-center gap-1.5 cursor-pointer text-[11px]">
@@ -83,25 +86,42 @@ export default function AskQuantumPanel() {
         </label>
       </div>
 
-      {/* Off-by-default & User API Key Controls */}
+      {/* Off-by-default & Mode / API Key Controls */}
       <div className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] space-y-2">
         {!optInEnabled ? (
           <div className="text-[11px] text-[var(--text-muted)]">
-            Natural-language circuit synthesis is <strong>off by default</strong>. Enable opt-in consent above and supply your own API key to generate circuit drafts for manual review.
+            Prompt-to-circuit generation is <strong>off by default</strong>. Enable opt-in consent above to use the deterministic{' '}
+            <strong>Template Matcher (no AI)</strong> offline or connect your own External LLM API key.
           </div>
         ) : (
-          <div className="space-y-1.5">
-            <label className="block text-[10px] font-semibold text-[var(--text-secondary)]">
-              User API Key (Session Only — Never Saved in Plaintext)
-            </label>
-            <input
-              type="password"
-              aria-label="NL2Q API Key"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Enter your API key..."
-              className="w-full px-2.5 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border)] font-mono text-[11px] text-[var(--text-primary)]"
-            />
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-[10px]">
+              <span className="text-[var(--text-secondary)] font-semibold">Generator Mode:</span>
+              <select
+                aria-label="Generator Mode"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as 'template_matcher' | 'llm')}
+                className="px-2 py-1 rounded bg-[var(--bg-input)] border border-[var(--border)] text-[var(--text-primary)]"
+              >
+                <option value="template_matcher">Template Matcher (offline, no AI)</option>
+                <option value="llm">External LLM API (OpenAI, requires real key)</option>
+              </select>
+            </div>
+            {mode === 'llm' && (
+              <div className="space-y-1">
+                <label className="block text-[10px] font-semibold text-[var(--text-secondary)]">
+                  User OpenAI API Key (Session Only — Sent Only to api.openai.com)
+                </label>
+                <input
+                  type="password"
+                  aria-label="NL2Q API Key"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="sk-..."
+                  className="w-full px-2.5 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border)] font-mono text-[11px] text-[var(--text-primary)]"
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -112,7 +132,7 @@ export default function AskQuantumPanel() {
           {EXAMPLE_PROMPTS.map((eq) => (
             <button
               key={eq}
-              disabled={!optInEnabled || !apiKey.trim()}
+              disabled={!optInEnabled || !keyReady}
               onClick={() => {
                 setPrompt(eq);
                 handleGenerate(eq);

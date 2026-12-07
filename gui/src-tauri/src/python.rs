@@ -51,13 +51,17 @@ impl PythonBridge {
             return Ok(());
         }
 
-        let mut child = Command::new(self.resolve_python())
-            .args(["-m", "abirqu.gui.server_headless", "--stdio"])
-            // Keep the subprocess isolated from any user/ambient site-packages
-            // so the bundled runtime stays fully self-contained.
-            .env_remove("PYTHONPATH")
-            .env_remove("PYTHONHOME")
-            .env("PYTHONNOUSERSITE", "1")
+        let has_bundled = self.python_path.lock().map(|p| p.is_some()).unwrap_or(false);
+        let mut cmd = Command::new(self.resolve_python());
+        cmd.args(["-m", "abirqu.gui.server_headless", "--stdio"]);
+        // Isolate only when launching the bundled self-contained runtime so
+        // system/user editable installs (`pip install --user -e .`) still work in dev/test.
+        if has_bundled {
+            cmd.env_remove("PYTHONPATH")
+                .env_remove("PYTHONHOME")
+                .env("PYTHONNOUSERSITE", "1");
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

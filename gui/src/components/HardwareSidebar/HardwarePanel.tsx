@@ -20,6 +20,7 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
   const [editingProvider, setEditingProvider] = useState<string | null>(null);
   const [secretInput, setSecretInput] = useState<string>('');
   const [testMessages, setTestMessages] = useState<Record<string, { ok: boolean; msg: string }>>({});
+  const [ephemeralWarning, setEphemeralWarning] = useState<string | null>(null);
 
   // Cost & explicit confirmation state before submitting to real/paid hardware
   const [shotsInput, setShotsInput] = useState<number>(1024);
@@ -30,11 +31,12 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
     try {
       const [hw, prov] = await Promise.all([
         api.listHardware(),
-        api.listProviders().catch(() => ({ providers: [], storage_backend: 'os_keychain' })),
+        api.listProviders().catch(() => ({ providers: [], storage_backend: 'os_keychain', ephemeral_warning: null })),
       ]);
       setBackends(hw);
       setProviders(prov.providers || []);
       setStorageBackend(prov.storage_backend || 'os_keychain');
+      setEphemeralWarning(prov.ephemeral_warning || null);
       setLoading(false);
     } catch {
       setLoading(false);
@@ -67,11 +69,17 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
       const res = await api.saveProviderCredential(providerId, secretInput.trim());
       setSecretInput('');
       setEditingProvider(null);
+      if (res.ephemeral_warning) {
+        setEphemeralWarning(res.ephemeral_warning);
+      }
       setTestMessages((prev) => ({
         ...prev,
         [providerId]: {
           ok: true,
-          msg: `Saved to ${res.storage_backend} (${res.masked_secret})`,
+          msg:
+            res.storage_backend === 'memory_ephemeral'
+              ? `Stored in memory only (${res.masked_secret}) — will be lost on restart`
+              : `Saved to ${res.storage_backend} (${res.masked_secret})`,
         },
       }));
       await refreshData();
@@ -98,17 +106,17 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
       setTestMessages((prev) => ({
         ...prev,
         [providerId]: {
-          ok: res.connected,
-          msg: res.connected
-            ? `Connected (${res.latency_ms ?? 1} ms)`
-            : res.message || res.status,
+          ok: Boolean(res.connected && res.verified),
+          msg: res.connected && res.verified
+            ? `Verified connection (${res.latency_ms ?? 1} ms)`
+            : res.message || `Not verified (${res.status})`,
         },
       }));
       await refreshData();
     } catch (e: any) {
       setTestMessages((prev) => ({
         ...prev,
-        [providerId]: { ok: false, msg: e?.message || 'Connection test failed' },
+        [providerId]: { ok: false, msg: e?.message || 'Connection not verified' },
       }));
     }
   };
@@ -122,19 +130,29 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
         setPendingEstimate(est);
         return;
       }
-      await executeConfirmed(false);
+      await executeConfirmed(false, false);
     } catch (e: any) {
       setSubmitMessage(e?.message || String(e));
     }
   };
 
-  const executeConfirmed = async (confirmed: boolean) => {
+  const executeConfirmed = async (confirmed: boolean, simulateLocally: boolean = false) => {
     setPendingEstimate(null);
     const circuit = getCircuitData();
     try {
-      const job = await api.executeCircuit(circuit, selectedBackend, shotsInput, noiseConfig, 'statevector', undefined, confirmed);
+      const job = await api.executeCircuit(
+        circuit,
+        selectedBackend,
+        shotsInput,
+        noiseConfig,
+        'statevector',
+        undefined,
+        confirmed,
+        simulateLocally
+      );
       addJob(job);
-      setSubmitMessage(`Submitted ${job.job_id.slice(0, 8)} to ${selectedBackend}`);
+      const modeTag = job.execution_mode === 'local_simulation' ? ' [LOCAL SIMULATION ONLY]' : '';
+      setSubmitMessage(`Submitted ${job.job_id.slice(0, 8)} to ${job.backend}${modeTag}`);
       setTimeout(async () => {
         try {
           const status = await api.getJobStatus(job.job_id);
@@ -195,8 +213,20 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
 
       {tab === 'providers' ? (
         <div className="flex-1 overflow-auto p-2 space-y-2 text-[10px]">
-          <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[9px] text-[var(--text-muted)]">
-            Keyring Backend: <span className="font-mono text-emerald-400">{storageBackend}</span> (no plaintext files)
+          <div className="p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] text-[9px] text-[var(--text-muted)] space-y-1">
+            <div>
+              Keyring Backend:{' '}
+              <span className={`font-mono ${storageBackend === 'memory_ephemeral' ? 'text-amber-400' : 'text-emerald-400'}`}>
+                {storageBackend}
+              </span>{' '}
+              (no plaintext files)
+            </div>
+            {(ephemeralWarning || storageBackend === 'memory_ephemeral') && (
+              <div role="alert" className="text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-1.5 py-1">
+                {ephemeralWarning ||
+                  'Memory-only storage: no unlocked OS keychain detected. Credentials will be lost on restart.'}
+              </div>
+            )}
           </div>
 
           {providers.map((p) => {
@@ -375,18 +405,22 @@ export default function HardwareSidebar({ serverReady = false }: Props) {
 
               {pendingEstimate ? (
                 <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/40 space-y-1.5 text-[10px]">
-                  <div className="font-bold text-amber-300">Confirm Real / Paid Hardware Submit</div>
+                  <div className="font-bold text-amber-300">Confirm Local Simulation Dry-Run</div>
                   <div className="font-mono text-[9px] text-[var(--text-secondary)]">
-                    Backend: {pendingEstimate.backend} ({pendingEstimate.backend_type}) · Queue: {pendingEstimate.queue_length}
+                    Target Profile: {pendingEstimate.backend} ({pendingEstimate.backend_type}) · Queue: {pendingEstimate.queue_length}
                     <br />
-                    Shots: {pendingEstimate.shots} · Est. Cost: {pendingEstimate.total_cost.toFixed(4)} credits
+                    Shots: {pendingEstimate.shots} · Est. QPU Cost: {pendingEstimate.total_cost.toFixed(4)} credits
+                    <br />
+                    <span className="text-amber-300 font-semibold">
+                      Live QPU submission is not available in this build; runs on local simulator only.
+                    </span>
                   </div>
                   <div className="flex gap-1">
                     <button
-                      onClick={() => executeConfirmed(true)}
+                      onClick={() => executeConfirmed(true, true)}
                       className="flex-1 py-1 rounded bg-amber-500 text-black font-bold"
                     >
-                      Confirm &amp; Submit
+                      Run Local Simulation
                     </button>
                     <button
                       onClick={() => setPendingEstimate(null)}

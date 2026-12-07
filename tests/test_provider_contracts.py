@@ -29,20 +29,35 @@ ALL_PROVIDERS = [
 
 
 @pytest.mark.parametrize("provider", ALL_PROVIDERS)
-def test_provider_credential_and_connection_contract(provider):
-    """Every provider must conform to credential registration, masking, and connection test contract."""
+def test_provider_credential_and_connection_contract(provider, monkeypatch):
+    """Every provider contacts its endpoint (or reports not_verified); garbage tokens never pass."""
+    import requests
     cm = CloudManager()
-    cm.add_credentials(provider, api_key="mock_test_token_12345")
+    cm.add_credentials(provider, api_key="garbage")
     assert provider in cm.credentials
 
-    connected = cm.connect(provider)
-    assert connected is True
-    assert cm.get_status(provider) == ProviderStatus.CONNECTED
+    # Simulate rejected auth from remote provider endpoint
+    class _Fake401:
+        status_code = 401
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _Fake401())
+    assert cm.connect(provider) is False
+    assert cm.get_status(provider) in (ProviderStatus.AUTH_FAILED, ProviderStatus.NOT_VERIFIED)
+
+    # Simulate verified HTTP 200 where probe URL exists
+    class _Fake200:
+        status_code = 200
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _Fake200())
+    if provider in (CloudProvider.AWS_BRAKET, CloudProvider.AZURE_QUANTUM, CloudProvider.GOOGLE_QUANTUM):
+        assert cm.connect(provider) is False
+        assert cm.get_status(provider) == ProviderStatus.NOT_VERIFIED
+    else:
+        assert cm.connect(provider) is True
+        assert cm.get_status(provider) == ProviderStatus.CONNECTED
 
 
 @pytest.mark.parametrize("provider", ALL_PROVIDERS)
 def test_provider_server_keychain_and_connection_contract(provider, tmp_path):
-    """Server provider handlers must store masked credentials and pass connection checks without leaking secrets."""
+    """Server provider handlers store masked credentials without leaking secrets and never fake verified connections."""
     db_file = str(tmp_path / "jobs.db")
     server = QuantumServer(jobs_db_path=db_file)
     secret_val = f"sk-secret-mock-{provider.value}-9876"
@@ -68,7 +83,9 @@ def test_provider_server_keychain_and_connection_contract(provider, tmp_path):
         "provider": provider.value,
     })
     assert test_resp["status"] == "ok"
-    assert test_resp["data"]["connected"] is True
+    assert test_resp["data"]["connected"] is False
+    assert test_resp["data"]["verified"] is False
+    assert test_resp["data"]["status"] in ("auth_failed", "not_verified")
     assert secret_val not in json.dumps(test_resp)
 
     del_resp = server.handle_request({
@@ -132,27 +149,46 @@ def test_cost_estimation_and_confirmation_gate(tmp_path):
     assert est_resp["data"]["requires_confirmation"] is True
     assert est_resp["data"]["total_cost"] == pytest.approx(5.0)  # 500 * 0.01
 
-    # Refused without confirmation
-    unconfirmed = server.handle_request({
+    # Refused for direct live hardware execution when simulate_locally=False
+    blocked = server.handle_request({
         "action": "execute",
         "circuit": circuit,
         "backend": "ionq_aria",
         "shots": 500,
     })
+    assert blocked["status"] == "error"
+    assert "LIVE_HARDWARE_UNAVAILABLE" in blocked["error"]
+
+    # Refused without explicit confirmation even with simulate_locally=True
+    unconfirmed = server.handle_request({
+        "action": "execute",
+        "circuit": circuit,
+        "backend": "ionq_aria",
+        "shots": 500,
+        "simulate_locally": True,
+    })
     assert unconfirmed["status"] == "error"
     assert "CONFIRMATION_REQUIRED" in unconfirmed["error"]
 
-    # Succeeds once explicitly confirmed
+    # Succeeds as clearly labeled local simulation once confirmed + simulate_locally=True
     confirmed = server.handle_request({
         "action": "execute",
         "circuit": circuit,
         "backend": "ionq_aria",
         "shots": 500,
         "confirmed": True,
+        "simulate_locally": True,
     })
     assert confirmed["status"] == "ok"
+    assert confirmed["data"]["execution_mode"] == "local_simulation"
+    assert confirmed["data"]["requested_backend"] == "ionq_aria"
     job_id = confirmed["data"]["job_id"]
     time.sleep(0.25)
+    res = server.handle_request({"action": "result", "job_id": job_id})
+    assert res["status"] == "ok"
+    assert res["data"]["execution_mode"] == "local_simulation"
+    assert res["data"]["is_hardware_result"] is False
+    assert "LOCAL SIMULATION" in res["data"]["notice"]
 
     # Persistent history available in a brand new server instance backed by the same DB
     server2 = QuantumServer(jobs_db_path=db_file)

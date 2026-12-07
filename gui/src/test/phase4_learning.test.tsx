@@ -66,26 +66,25 @@ describe('Phase 4 Learning & Productivity (Live Python server_headless.py Backen
     });
   });
 
-  it('AskQuantumPanel is off by default, requires opt-in + user key, and labels outputs AI-generated, verify without auto-executing', async () => {
+  it('AskQuantumPanel is off by default, uses offline template matcher honestly, and never auto-executes', async () => {
     render(<AskQuantumPanel />);
 
     // Off by default
     expect(screen.getByText(/Disabled \(Default\)/i)).toBeInTheDocument();
     expect(screen.getByLabelText('Natural language circuit prompt')).toBeDisabled();
 
-    // Enable opt-in & enter key
+    // Enable opt-in in offline Template Matcher mode (no fake API key required)
     fireEvent.click(screen.getByLabelText('Enable NL2Q Assistant'));
-    const keyInput = screen.getByLabelText('NL2Q API Key');
-    fireEvent.change(keyInput, { target: { value: 'user-api-key-test' } });
 
     const promptInput = screen.getByLabelText('Natural language circuit prompt');
-    fireEvent.change(promptInput, { target: { value: 'Create a 3-qubit GHZ circuit' } });
+    fireEvent.change(promptInput, { target: { value: 'Create a W state on 5 qubits' } });
     fireEvent.click(screen.getByRole('button', { name: /Draft Circuit/i }));
 
     await waitFor(
       () => {
-        expect(screen.getByText('AI-generated, verify')).toBeInTheDocument();
+        expect(screen.getByText('Template-matched (not AI-generated) — verify')).toBeInTheDocument();
         expect(screen.getByText(/Review Only · Not Executed/i)).toBeInTheDocument();
+        expect(screen.getByText(/Qubits: 5/i)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Insert into Composer for Review/i })).toBeInTheDocument();
       },
       { timeout: 10000 }

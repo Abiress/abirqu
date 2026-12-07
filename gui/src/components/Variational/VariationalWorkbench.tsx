@@ -15,6 +15,7 @@ export interface VariationalResult {
 
 export default function VariationalWorkbench() {
   const [mode, setMode] = useState<'vqe' | 'qaoa'>('vqe');
+  const [optimizer, setOptimizer] = useState<string>('COBYLA');
   const [seed, setSeed] = useState<number>(42);
   const [maxIter, setMaxIter] = useState<number>(15);
   const [result, setResult] = useState<VariationalResult | null>(null);
@@ -25,14 +26,14 @@ export default function VariationalWorkbench() {
     setRunning(true);
     setError(null);
     try {
-      const res = await api.runVariationalWorkbench(mode, seed, maxIter, 'Parameter-Shift');
+      const res = await api.runVariationalWorkbench(mode, seed, maxIter, optimizer);
       setResult(res);
     } catch (e: any) {
       setError(e?.message || String(e));
     } finally {
       setRunning(false);
     }
-  }, [mode, seed, maxIter]);
+  }, [mode, optimizer, seed, maxIter]);
 
   return (
     <div className="flex flex-col h-full bg-[var(--bg-primary)] overflow-y-auto p-4 space-y-4 text-xs">
@@ -53,6 +54,18 @@ export default function VariationalWorkbench() {
           >
             <option value="vqe">VQE (H2 Hamiltonian)</option>
             <option value="qaoa">QAOA (4-Node Max-Cut)</option>
+          </select>
+
+          <select
+            aria-label="Variational Optimizer"
+            value={optimizer}
+            onChange={(e) => setOptimizer(e.target.value)}
+            className="px-2 py-1.5 rounded bg-[var(--bg-input)] border border-[var(--border)] text-xs"
+          >
+            <option value="COBYLA">COBYLA</option>
+            <option value="SPSA">SPSA</option>
+            <option value="Parameter-Shift">Parameter-Shift GD</option>
+            <option value="Nelder-Mead">Nelder-Mead</option>
           </select>
 
           <label className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">

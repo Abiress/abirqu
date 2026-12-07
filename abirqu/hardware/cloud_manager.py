@@ -33,8 +33,42 @@ class CloudProvider(Enum):
 class ProviderStatus(Enum):
     CONNECTED = "connected"
     DISCONNECTED = "disconnected"
+    NOT_VERIFIED = "not_verified"
+    AUTH_FAILED = "auth_failed"
     ERROR = "error"
     CREDENTIALS_MISSING = "credentials_missing"
+
+
+_PROVIDER_PROBE_URLS: Dict[CloudProvider, tuple] = {
+    CloudProvider.IBM_QUANTUM: (
+        "https://api.quantum-computing.ibm.com/api/version",
+        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
+    ),
+    CloudProvider.IONQ: (
+        "https://api.ionq.co/v0.3/backends",
+        lambda c: {"Authorization": f"apiKey {c.api_key or c.token or ''}"},
+    ),
+    CloudProvider.RIGETTI: (
+        "https://api.qcs.rigetti.com/v1/quantumProcessors",
+        lambda c: {"Authorization": f"Bearer {c.token or c.api_key or ''}"},
+    ),
+    CloudProvider.QUANTINUUM: (
+        "https://qapi.quantinuum.com/v1/machine/?config=True",
+        lambda c: {"Authorization": c.api_key or c.token or ""},
+    ),
+    CloudProvider.PASQAL: (
+        "https://api.pasqal.com/core-fast/api/v1/devices",
+        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
+    ),
+    CloudProvider.OQC: (
+        "https://api.oqc.app/qpu",
+        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
+    ),
+    CloudProvider.QUERA: (
+        "https://api.quera.com/v1/status",
+        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
+    ),
+}
 
 
 @dataclass
@@ -197,8 +231,110 @@ class CloudManager:
         self._emit('credentials_added', {'provider': provider.value})
         logger.info("Credentials added for %s", provider.value)
 
-    def connect(self, provider: CloudProvider) -> bool:
+    def verify_connection(self, provider: CloudProvider, timeout: float = 4.0) -> Dict[str, Any]:
+        """Contact the provider's remote endpoint to verify credentials.
+
+        Never returns connected=True unless a live HTTP 2xx response confirms auth.
+        """
+        if provider == CloudProvider.ABIRQU_LOCAL:
+            conn = ProviderConnection(provider=provider, status=ProviderStatus.CONNECTED, last_connected=time.time())
+            self.connections[provider] = conn
+            return {
+                'provider': provider.value,
+                'connected': True,
+                'verified': True,
+                'status': ProviderStatus.CONNECTED,
+                'message': 'Local simulator ready',
+                'http_status': None,
+            }
+
         if provider not in self.credentials:
+            self.connections[provider] = ProviderConnection(
+                provider=provider,
+                status=ProviderStatus.CREDENTIALS_MISSING,
+                error_message='No credentials found',
+            )
+            raise AuthenticationError(
+                f"No credentials found for {provider.value}. "
+                "Set the appropriate environment variables or call add_credentials()."
+            )
+
+        creds = self.credentials[provider]
+        probe = _PROVIDER_PROBE_URLS.get(provider)
+        conn = self.connections.get(provider, ProviderConnection(provider=provider))
+
+        if probe is None:
+            conn.status = ProviderStatus.NOT_VERIFIED
+            conn.error_message = f"Not verified — no live HTTP probe configured for {provider.value}"
+            self.connections[provider] = conn
+            return {
+                'provider': provider.value,
+                'connected': False,
+                'verified': False,
+                'status': ProviderStatus.NOT_VERIFIED,
+                'message': conn.error_message,
+                'http_status': None,
+            }
+
+        url, headers_fn = probe
+        try:
+            import requests
+            headers = headers_fn(creds)
+            resp = requests.get(url, headers=headers, timeout=timeout)
+            code = int(getattr(resp, 'status_code', 0))
+            if 200 <= code < 300:
+                conn.status = ProviderStatus.CONNECTED
+                conn.last_connected = time.time()
+                conn.error_message = None
+                self.connections[provider] = conn
+                self._emit('connected', {'provider': provider.value})
+                logger.info("Verified connection to %s (HTTP %d)", provider.value, code)
+                return {
+                    'provider': provider.value,
+                    'connected': True,
+                    'verified': True,
+                    'status': ProviderStatus.CONNECTED,
+                    'message': f"Verified connection to {provider.value} (HTTP {code})",
+                    'http_status': code,
+                }
+            if code in (401, 403):
+                conn.status = ProviderStatus.AUTH_FAILED
+                conn.error_message = f"Authentication rejected by {provider.value} (HTTP {code})"
+                self.connections[provider] = conn
+                return {
+                    'provider': provider.value,
+                    'connected': False,
+                    'verified': False,
+                    'status': ProviderStatus.AUTH_FAILED,
+                    'message': conn.error_message,
+                    'http_status': code,
+                }
+            conn.status = ProviderStatus.NOT_VERIFIED
+            conn.error_message = f"Not verified — {provider.value} returned HTTP {code}"
+            self.connections[provider] = conn
+            return {
+                'provider': provider.value,
+                'connected': False,
+                'verified': False,
+                'status': ProviderStatus.NOT_VERIFIED,
+                'message': conn.error_message,
+                'http_status': code,
+            }
+        except Exception as exc:
+            conn.status = ProviderStatus.NOT_VERIFIED
+            conn.error_message = f"Not verified — network check failed for {provider.value}: {exc}"
+            self.connections[provider] = conn
+            return {
+                'provider': provider.value,
+                'connected': False,
+                'verified': False,
+                'status': ProviderStatus.NOT_VERIFIED,
+                'message': conn.error_message,
+                'http_status': None,
+            }
+
+    def connect(self, provider: CloudProvider, verify_remote: bool = True) -> bool:
+        if provider not in self.credentials and provider != CloudProvider.ABIRQU_LOCAL:
             self.connections[provider] = ProviderConnection(
                 provider=provider, status=ProviderStatus.CREDENTIALS_MISSING,
                 error_message='No credentials found',
@@ -207,6 +343,9 @@ class CloudManager:
                 f"No credentials found for {provider.value}. "
                 "Set the appropriate environment variables or call add_credentials()."
             )
+
+        if verify_remote and provider != CloudProvider.ABIRQU_LOCAL:
+            return bool(self.verify_connection(provider)['connected'])
 
         conn = self.connections.get(provider, ProviderConnection(provider=provider))
         conn.status = ProviderStatus.CONNECTED

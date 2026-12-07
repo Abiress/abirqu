@@ -83,17 +83,17 @@ describe('Phase 3 Providers & Jobs UI (Live Python server_headless.py Backend)',
 
     await waitFor(
       () => {
-        expect(screen.getByText(/Confirm Real \/ Paid Hardware Submit/i)).toBeInTheDocument();
-        expect(screen.getByText(/Est\. Cost: 10\.2400 credits/i)).toBeInTheDocument();
+        expect(screen.getByText(/Confirm Local Simulation Dry-Run/i)).toBeInTheDocument();
+        expect(screen.getByText(/Est\. QPU Cost: 10\.2400 credits/i)).toBeInTheDocument();
       },
       { timeout: 10000 }
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Confirm & Submit/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Run Local Simulation/i }));
 
     await waitFor(
       () => {
-        expect(screen.getByText(/Submitted .* to ionq_aria/i)).toBeInTheDocument();
+        expect(screen.getByText(/LOCAL SIMULATION ONLY/i)).toBeInTheDocument();
       },
       { timeout: 10000 }
     );

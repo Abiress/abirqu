@@ -493,9 +493,16 @@ class TestCloudManager:
     def test_connect(self):
         cm = CloudManager()
         cm.add_credentials(CloudProvider.IONQ, api_key='test_key')
-        result = cm.connect(CloudProvider.IONQ)
+        result = cm.connect(CloudProvider.IONQ, verify_remote=False)
         assert result is True
         assert cm.get_status(CloudProvider.IONQ) == ProviderStatus.CONNECTED
+
+    def test_connect_garbage_token_does_not_report_connected(self):
+        cm = CloudManager()
+        cm.add_credentials(CloudProvider.IONQ, api_key='garbage')
+        result = cm.connect(CloudProvider.IONQ)
+        assert result is False
+        assert cm.get_status(CloudProvider.IONQ) in (ProviderStatus.AUTH_FAILED, ProviderStatus.NOT_VERIFIED)
 
     def test_connect_no_credentials(self):
         cm = CloudManager()
@@ -505,7 +512,7 @@ class TestCloudManager:
     def test_disconnect(self):
         cm = CloudManager()
         cm.add_credentials(CloudProvider.IONQ, api_key='test_key')
-        cm.connect(CloudProvider.IONQ)
+        cm.connect(CloudProvider.IONQ, verify_remote=False)
         cm.disconnect(CloudProvider.IONQ)
         assert cm.get_status(CloudProvider.IONQ) == ProviderStatus.DISCONNECTED
 
@@ -513,8 +520,8 @@ class TestCloudManager:
         cm = CloudManager()
         cm.add_credentials(CloudProvider.IONQ, api_key='test1')
         cm.add_credentials(CloudProvider.IBM_QUANTUM, api_key='test2')
-        cm.connect(CloudProvider.IONQ)
-        cm.connect(CloudProvider.IBM_QUANTUM)
+        cm.connect(CloudProvider.IONQ, verify_remote=False)
+        cm.connect(CloudProvider.IBM_QUANTUM, verify_remote=False)
         connected = cm.get_connected_providers()
         assert len(connected) >= 2
 
@@ -534,7 +541,7 @@ class TestCloudManager:
         received = []
         cm.on('connected', lambda d: received.append(d))
         cm.add_credentials(CloudProvider.IONQ, api_key='test')
-        cm.connect(CloudProvider.IONQ)
+        cm.connect(CloudProvider.IONQ, verify_remote=False)
         assert len(received) >= 1
 
 
@@ -600,7 +607,7 @@ class TestIntegration:
 
         cm = CloudManager()
         cm.add_credentials(CloudProvider.IONQ, api_key='test')
-        cm.connect(CloudProvider.IONQ)
+        cm.connect(CloudProvider.IONQ, verify_remote=False)
 
         assert report.compiled_gates >= 3
         assert report.swap_insertions == 1

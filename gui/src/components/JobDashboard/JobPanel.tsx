@@ -103,7 +103,14 @@ export default function JobDashboard() {
                       {cfg.icon}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <div className="font-mono text-[var(--text-primary)] truncate">{job.job_id.slice(0, 8)}</div>
+                      <div className="font-mono text-[var(--text-primary)] truncate flex items-center gap-1">
+                        <span>{job.job_id.slice(0, 8)}</span>
+                        {job.execution_mode === 'local_simulation' && (
+                          <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[8px] font-bold">
+                            LOCAL SIM
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[10px] text-[var(--text-muted)]">{job.backend} · {job.shots} shots</div>
                     </div>
                     {(job.status === 'running' || job.status === 'pending') && (

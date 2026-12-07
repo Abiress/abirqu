@@ -18,6 +18,8 @@ export interface JobInfo {
   shots: number;
   simulator?: string;
   seed?: number;
+  execution_mode?: string;
+  requested_backend?: string;
   result: any;
   progress: number;
   error?: string;
@@ -123,9 +125,10 @@ export const api = {
     noise?: { depolarizing: number; amplitudeDamping: number; phaseDamping: number; readoutError: number; enabled: boolean },
     simulator?: string,
     seed?: number,
-    confirmed?: boolean
+    confirmed?: boolean,
+    simulateLocally?: boolean
   ) =>
-    invoke<JobInfo>('execute_circuit', { circuit, backend, shots, noise, simulator, seed, confirmed }),
+    invoke<JobInfo>('execute_circuit', { circuit, backend, shots, noise, simulator, seed, confirmed, simulateLocally }),
 
   getJobStatus: (jobId: string) =>
     invoke<JobInfo>('get_job_status', { jobId }),
@@ -222,22 +225,31 @@ export const api = {
 
   listHardware: () => invoke<HardwareInfo[]>('list_hardware'),
 
-  listProviders: () => invoke<{ providers: ProviderInfo[]; storage_backend: string }>('provider_list'),
+  listProviders: () =>
+    invoke<{ providers: ProviderInfo[]; storage_backend: string; ephemeral_warning?: string | null }>('provider_list'),
 
   saveProviderCredential: (provider: string, secret: string) =>
-    invoke<{ provider: string; saved: boolean; masked_secret: string; storage_backend: string }>(
-      'provider_save_credential',
-      { provider, secret }
-    ),
+    invoke<{
+      provider: string;
+      saved: boolean;
+      masked_secret: string;
+      storage_backend: string;
+      ephemeral_warning?: string | null;
+    }>('provider_save_credential', { provider, secret }),
 
   deleteProviderCredential: (provider: string) =>
     invoke<{ provider: string; deleted: boolean }>('provider_delete_credential', { provider }),
 
   testProviderConnection: (provider: string) =>
-    invoke<{ provider: string; connected: boolean; status: string; latency_ms?: number; backends?: string[]; message?: string }>(
-      'provider_test_connection',
-      { provider }
-    ),
+    invoke<{
+      provider: string;
+      connected: boolean;
+      verified?: boolean;
+      status: string;
+      latency_ms?: number;
+      backends?: string[];
+      message?: string;
+    }>('provider_test_connection', { provider }),
 
   estimateJobCost: (circuit: CircuitData, backend: string, shots: number) =>
     invoke<JobCostEstimate>('estimate_job_cost', { circuit, backend, shots }),
@@ -261,16 +273,17 @@ export const api = {
       expectedSubstring,
     }),
 
-  nl2qGenerate: (prompt: string, optIn: boolean, apiKey: string) =>
+  nl2qGenerate: (prompt: string, optIn: boolean, apiKey: string = '', mode: 'template_matcher' | 'llm' = 'template_matcher') =>
     invoke<{
       label: string;
       ai_generated: boolean;
+      mode?: string;
       auto_executed: boolean;
       prompt: string;
       summary: string;
       circuit: CircuitData;
       success: boolean;
-    }>('nl2q_generate', { prompt, optIn, apiKey }),
+    }>('nl2q_generate', { prompt, optIn, apiKey, mode }),
 
   runVariationalWorkbench: (
     mode: 'vqe' | 'qaoa',
