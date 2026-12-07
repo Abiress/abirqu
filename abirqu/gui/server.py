@@ -609,19 +609,19 @@ class QuantumServer:
             # Statevector via NumPySimulator
             sim = abirqu.NumPySimulator(num_qubits)
             exact_probs = sim.run_circuit(circuit)
-            sv = sim.get_state_vector()
-
             formatted_sv = []
-            for i, amp in enumerate(sv):
-                p = float(abs(amp) ** 2)
-                formatted_sv.append({
-                    'basis': format(i, f'0{num_qubits}b'),
-                    'real': float(amp.real),
-                    'imag': float(amp.imag),
-                    'magnitude': float(abs(amp)),
-                    'phase': float(np.angle(amp)) if np is not None else 0.0,
-                    'probability': p,
-                })
+            if num_qubits <= 10:
+                sv = sim.get_state_vector()
+                for i, amp in enumerate(sv):
+                    p = float(abs(amp) ** 2)
+                    formatted_sv.append({
+                        'basis': format(i, f'0{num_qubits}b'),
+                        'real': float(amp.real),
+                        'imag': float(amp.imag),
+                        'magnitude': float(abs(amp)),
+                        'phase': float(np.angle(amp)) if np is not None else 0.0,
+                        'probability': p,
+                    })
 
             states = list(exact_probs.keys())
             probs_list = list(exact_probs.values())

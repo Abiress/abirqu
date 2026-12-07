@@ -116,37 +116,62 @@ All modules use **pure NumPy with OpenBLAS DYNAMIC_ARCH** — runs on Intel, AMD
 
 ---
 
-## Comparison with Other SDKs
+## AbirQu Studio IDE — Verified Feature Status
 
-| Capability | AbirQu | Qiskit | Cirq | Braket |
-|-----------|--------|--------|------|--------|
-| **Desktop IDE** | 14-panel Tauri app | Jupyter only | Jupyter only | Console |
-| **Framework Integration** | Runs on Qiskit/Cirq/D-Wave/OQTOPUS | Qiskit only | Cirq only | Braket only |
-| **Hardware backends** | 12 (mock/sim validated) | 5 (all verified) | 3 (all verified) | 6 (all verified) |
-| **Quantum communication** | 7 protocols | N/A | N/A | N/A |
-| **Fault-tolerant QEC** | Surface/Color/Stabilizer, 6 decoders | Basic | N/A | N/A |
-| **Hardware calibration** | Full (T1/T2, RB, tomography, SPAM) | Basic | N/A | N/A |
-| **Domain modules** | 6 (Chemistry, OSINT, Crypto, Space, QPINN, Agentic) | Via plugins | Via plugins | N/A |
-| **Simulation engines** | 6 (GPU, Clifford, MPS, TTN, MonteCarlo, NumPy) | 3 | 2 | N/A |
-| **Pure NumPy** | Yes — no vendor SDK required | No | No | No |
-| **Real hardware validation** | Untested on hardware (mock verified) | Yes | Yes | Yes |
+| Capability | Status | Verification & Notes |
+|---|---|---|
+| **Visual Composer & Keyboard Mode** | Implemented | Arrow-key grid, ARIA labels, Okabe-Ito color-blind theme, `axe-core` checked (`gui/src/test/phase5_a11y.test.tsx`) |
+| **Monaco Python / QASM & Two-Way Sync** | Implemented | Quirk import, LaTeX `quantikz` export, unitary round-trip tolerance `1e-9` (`tests/test_unitary_roundtrip.py`) |
+| **Multi-Engine Runner (`RunPanel`)** | Implemented | Background worker, Cancel, qubit limits, live Python `server_headless.py` (`tests/test_run_panel_backend.py`) |
+| **Step-Through Debugger** | Implemented | Amplitudes, density matrix $\rho$, Bloch vectors, exact-vs-sampled, verified to `1e-9` (`tests/test_step_debugger.py`) |
+| **Noise Lab & TVD** | Implemented | Depolarizing, amplitude damping, exact readout error TVD (`tests/test_noise_lab.py`) |
+| **Circuit Analysis & Transpile Diff** | Implemented | Depth, critical path, coupling-map SVG, before/after diff (`tests/test_circuit_analysis.py`) |
+| **Results History & Export** | Implemented | Local run history, TVD comparison, CSV / JSON / `.ipynb` export (`gui/src/test/phase2_panels.test.tsx`) |
+| **Provider Keychain & Cost Confirmation** | Implemented | OS keychain (`keyring`/session), mock contract tests (`tests/test_provider_contracts.py`); real QPUs labeled **untested on hardware** |
+| **Interactive Tutorials & Algorithm Library** | Implemented | 205 tutorials runnable in subprocess; 12 parameterized algorithms (`tests/test_phase4_tutorials_library.py`) |
+| **Variational Workbench (VQE / QAOA)** | Implemented | Convergence plot, 1D sweep, 2D landscape heatmap, seeded reproducibility (`tests/test_phase4_variational_nl2q.py`) |
+| **NL2Q Assistant (`AskQuantumPanel`)** | Experimental | Off by default, opt-in with user key, review-only (`AI-generated, verify`), heuristic template synthesis |
+| **Sandboxed Plugin Host** | Implemented | Out-of-process subprocess permission gating (`tests/test_plugins_out_of_process.py`) |
+| **Tauri Signed Desktop Auto-Updater** | Planned | Auto-update explicitly disabled until release signing keys are configured (`gui/src-tauri/tauri.conf.json`) |
 
-**Tradeoff:** AbirQu has broader scope (IDE, communication, QEC, domain modules). Qiskit/Cirq/Braket focus on production hardware execution — they do fewer things but do them at production scale.
+## 5-Minute IDE Quickstart
+
+1. Install Python package and GUI dependencies:
+   ```bash
+   pip install -e ".[dev]"
+   cd gui && npm ci
+   ```
+2. Launch tests against the live Python backend:
+   ```bash
+   npm test && npm run build && cd ..
+   cargo check --manifest-path gui/src-tauri/Cargo.toml
+   ```
+3. Run desktop IDE in development mode:
+   ```bash
+   cd gui && npm run tauri dev
+   ```
+4. Build circuits visually or via keyboard (`Tab` -> select `H` -> `Arrow` keys -> `Enter` -> `Run` -> `Debugger`), inspect measured benchmarks in [docs/IDE_PERFORMANCE.md](docs/IDE_PERFORMANCE.md), review the security model in [docs/SECURITY.md](docs/SECURITY.md), and see release notes in [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Comparison with Other SDKs (Verified Scope)
+
+| Capability | AbirQu (Verified in Repo) | Qiskit | Cirq | Braket |
+|-----------|----------------------------|--------|------|--------|
+| **Desktop IDE** | Tauri + React IDE (`gui/`) | External / Jupyter | External / Jupyter | AWS Console |
+| **QASM / Quirk / Quantikz** | Unitary-verified round-trip (`1e-9`) | QASM2 / QASM3 | JSON / QASM | OpenQASM3 |
+| **Hardware adapters** | 12 adapters (**untested on physical hardware**; contract-tested on mock) | IBM Runtime verified | Google Quantum verified | AWS Braket verified |
+| **Live Debugger & Noise Lab** | Step-by-step $\rho$, Bloch vectors, analytical TVD (`gui/src/components/Debugger`) | Separate extensions | Separate modules | Managed simulators |
+| **Sandboxed Plugins** | Subprocess permission isolation (`tests/test_plugins_out_of_process.py`) | Python plugins | Python plugins | Python SDK |
 
 ---
 
 ## Benchmarks
 
-Real, reproducible benchmarks on local NumPy simulator (Intel, 64 threads):
-
-| Circuit | Qubits | Gates | Depth | Time |
-|---------|--------|-------|-------|------|
-| QFT | 8 | 96 | 42 | 43 ms |
-| QFT | 12 | 216 | 66 | 1.4 s |
-| Random | 10q x 20d | 300 | — | 775 ms |
-| VQE | 8q x 3 reps | 69 | — | 50 ms |
-| GHZ | 10 | 9 | 10 | 10 ms |
-| Full pipeline | 10 | 29 | — | 86 ms |
+Real, reproducible measurements on `server_headless.py` + vectorized `NumPySimulator` are recorded in [docs/IDE_PERFORMANCE.md](docs/IDE_PERFORMANCE.md):
+- Cold start (`server_headless.py` ready event): **213.98 ms** median (`< 3,000 ms` target)
+- 20-qubit circuit compile: **0.06 ms** (`< 100 ms` target)
+- 25-qubit statevector run: **5.33 ms** non-blocking dispatch, **1.06 s** background completion, **1,604.29 MB** peak RSS
 
 ---
 

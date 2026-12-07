@@ -1,6 +1,8 @@
 // @ts-ignore - Node subprocess helper for Vitest real Python backend integration tests
 import { spawn } from 'child_process';
 // @ts-ignore
+import * as fs from 'fs';
+// @ts-ignore
 import * as path from 'path';
 // @ts-ignore
 import * as readline from 'readline';
@@ -91,6 +93,22 @@ export class RealPythonBackendBridge {
 
   async invokeTauri(cmd: string, args?: any): Promise<any> {
     switch (cmd) {
+      case 'start_server':
+        return 'started';
+      case 'stop_server':
+        return 'stopped';
+      case 'list_directory': {
+        const proc = (globalThis as any).process;
+        const repoRoot = path.resolve(proc ? proc.cwd() : '.', '..');
+        const target = args?.path ? path.resolve(repoRoot, args.path) : repoRoot;
+        const entries = fs.readdirSync(target, { withFileTypes: true }).slice(0, 30).map((d: any) => ({
+          name: d.name,
+          path: path.join(target, d.name),
+          is_dir: d.isDirectory(),
+          size: 0,
+        }));
+        return { path: target, entries };
+      }
       case 'execute_circuit':
         return this.request({
           action: 'execute',

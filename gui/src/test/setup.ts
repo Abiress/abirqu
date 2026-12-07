@@ -131,9 +131,12 @@ globalThis.ResizeObserver = class ResizeObserver {
   disconnect() {}
 };
 
-// Mock Element.prototype.scrollIntoView
+// Mock Element.prototype.scrollIntoView & scrollTo for jsdom
 if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = vi.fn();
+}
+if (typeof Element !== 'undefined' && !Element.prototype.scrollTo) {
+  Element.prototype.scrollTo = vi.fn();
 }
 
 // Mock HTMLCanvasElement.getContext

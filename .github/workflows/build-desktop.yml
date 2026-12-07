@@ -2,10 +2,10 @@ name: Build Desktop App
 
 on:
   push:
-    branches: [master]
+    branches: [master, ide-v2]
     tags: ['v*']
   pull_request:
-    branches: [master]
+    branches: [master, ide-v2]
 
 jobs:
   build-desktop:
@@ -142,6 +142,16 @@ jobs:
         projectPath: gui
         tauriScript: npx tauri
         args: ${{ matrix.args }}
+
+    - name: Verify installer bundle artifacts (Linux/macOS/Windows)
+      shell: bash
+      run: |
+        BUNDLE_DIR="gui/src-tauri/target/${{ matrix.target }}/release/bundle"
+        test -d "$BUNDLE_DIR"
+        ls -laR "$BUNDLE_DIR"
+        if [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ]; then
+          dpkg-deb --info "$BUNDLE_DIR"/deb/*.deb
+        fi
 
     - name: Upload Linux artifacts
       if: matrix.platform == 'ubuntu-22.04' && matrix.target == 'x86_64-unknown-linux-gnu'

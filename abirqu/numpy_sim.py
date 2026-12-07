@@ -60,20 +60,14 @@ class NumPySimulator:
         self.state[0] = 1.0
 
     def _apply_1q(self, gate: np.ndarray, qubit: int):
-        """Apply 2x2 gate to single qubit."""
-        new_state = np.zeros_like(self.state)
-        mask = 1 << qubit
-
-        for i in range(2**self.n):
-            bit = (i >> qubit) & 1
-            other = i ^ mask
-
-            if bit == 0:
-                # This is a |0⟩ component on this qubit
-                new_state[i] = gate[0, 0] * self.state[i] + gate[0, 1] * self.state[other]
-                new_state[other] = gate[1, 0] * self.state[i] + gate[1, 1] * self.state[other]
-
-        self.state = new_state
+        """Apply 2x2 gate to single qubit using vectorized tensor view."""
+        ax = self.n - 1 - qubit
+        tensor = self.state.reshape((2,) * self.n)
+        moved = np.moveaxis(tensor, ax, 0)
+        v0 = moved[0].copy()
+        v1 = moved[1].copy()
+        moved[0] = gate[0, 0] * v0 + gate[0, 1] * v1
+        moved[1] = gate[1, 0] * v0 + gate[1, 1] * v1
 
     def h(self, qubit: int):
         self._apply_1q(_H, qubit)
@@ -110,59 +104,50 @@ class NumPySimulator:
 
     def cnot(self, control: int, target: int):
         """CNOT: if control=1, flip target."""
-        new_state = np.zeros_like(self.state)
-        control_mask = 1 << control
-        target_mask = 1 << target
-
-        for i in range(2**self.n):
-            if (i & control_mask):
-                new_state[i ^ target_mask] = self.state[i]
-            else:
-                new_state[i] = self.state[i]
-
-        self.state = new_state
+        if control == target:
+            return
+        ac = self.n - 1 - control
+        at = self.n - 1 - target
+        tensor = self.state.reshape((2,) * self.n)
+        moved = np.moveaxis(tensor, (ac, at), (0, 1))
+        tmp0 = moved[1, 0].copy()
+        moved[1, 0] = moved[1, 1]
+        moved[1, 1] = tmp0
 
     def cz(self, control: int, target: int):
         """CZ: if both control and target are 1, multiply by -1."""
-        for i in range(2**self.n):
-            if ((i >> control) & 1) and ((i >> target) & 1):
-                self.state[i] *= -1
+        if control == target:
+            ac = self.n - 1 - control
+            tensor = self.state.reshape((2,) * self.n)
+            np.moveaxis(tensor, ac, 0)[1] *= -1
+            return
+        ac = self.n - 1 - control
+        at = self.n - 1 - target
+        tensor = self.state.reshape((2,) * self.n)
+        np.moveaxis(tensor, (ac, at), (0, 1))[1, 1] *= -1
 
     def toffoli(self, c1: int, c2: int, target: int):
         """Toffoli: if both controls are 1, flip target."""
-        new_state = np.zeros_like(self.state)
-        c1_mask = 1 << c1
-        c2_mask = 1 << c2
-        t_mask = 1 << target
-
-        for i in range(2**self.n):
-            if (i & c1_mask) and (i & c2_mask):
-                # Both controls are 1, flip target
-                new_state[i ^ t_mask] = self.state[i]
-            else:
-                new_state[i] = self.state[i]
-
-        self.state = new_state
+        ac1 = self.n - 1 - c1
+        ac2 = self.n - 1 - c2
+        at = self.n - 1 - target
+        tensor = self.state.reshape((2,) * self.n)
+        moved = np.moveaxis(tensor, (ac1, ac2, at), (0, 1, 2))
+        tmp = moved[1, 1, 0].copy()
+        moved[1, 1, 0] = moved[1, 1, 1]
+        moved[1, 1, 1] = tmp
 
     def swap(self, q0: int, q1: int):
         """SWAP: exchange q0 and q1."""
         if q0 == q1:
             return
-
-        new_state = np.zeros_like(self.state)
-        m0 = 1 << q0
-        m1 = 1 << q1
-
-        for i in range(2**self.n):
-            b0 = (i >> q0) & 1
-            b1 = (i >> q1) & 1
-            if b0 == b1:
-                j = i
-            else:
-                j = i ^ m0 ^ m1
-            new_state[j] = self.state[i]
-
-        self.state = new_state
+        a0 = self.n - 1 - q0
+        a1 = self.n - 1 - q1
+        tensor = self.state.reshape((2,) * self.n)
+        moved = np.moveaxis(tensor, (a0, a1), (0, 1))
+        tmp = moved[0, 1].copy()
+        moved[0, 1] = moved[1, 0]
+        moved[1, 0] = tmp
 
     def run_circuit(self, circuit) -> Dict[str, float]:
         """Execute a full Circuit object."""
@@ -208,17 +193,14 @@ class NumPySimulator:
                 if matrix is not None:
                     self._apply_custom_unitary(matrix, qubits)
 
-        probs = np.abs(self.state) ** 2
-        return {
-            format(i, f'0{self.n}b'): float(p)
-            for i, p in enumerate(probs) if p > 1e-15
-        }
+        return self.get_probabilities()
 
     def get_probabilities(self) -> Dict[str, float]:
         probs = np.abs(self.state) ** 2
+        idx = np.flatnonzero(probs > 1e-15)
         return {
-            format(i, f'0{self.n}b'): float(p)
-            for i, p in enumerate(probs) if p > 1e-15
+            format(int(i), f'0{self.n}b'): float(probs[i])
+            for i in idx
         }
 
     def get_state_vector(self) -> np.ndarray:
