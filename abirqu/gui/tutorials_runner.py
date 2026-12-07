@@ -11,12 +11,23 @@ import re
 import subprocess
 import sys
 import time
+import sysconfig
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
 def _default_tutorials_dir() -> Path:
-    return Path(__file__).resolve().parent.parent.parent / "tutorials"
+    candidates = [
+        Path(__file__).resolve().parent.parent.parent / "tutorials",
+        Path(__file__).resolve().parent.parent / "_tutorials",
+        Path(sys.prefix) / "share" / "abirqu" / "tutorials",
+        Path(sysconfig.get_path("data")) / "share" / "abirqu" / "tutorials",
+        Path(sys.executable).resolve().parent.parent / "share" / "abirqu" / "tutorials",
+    ]
+    for cand in candidates:
+        if cand.is_dir() and any(cand.glob("*.md")):
+            return cand
+    return candidates[0]
 
 
 class TutorialsManager:

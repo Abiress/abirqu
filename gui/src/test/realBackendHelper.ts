@@ -101,12 +101,19 @@ export class RealPythonBackendBridge {
         const proc = (globalThis as any).process;
         const repoRoot = path.resolve(proc ? proc.cwd() : '.', '..');
         const target = args?.path ? path.resolve(repoRoot, args.path) : repoRoot;
-        const entries = fs.readdirSync(target, { withFileTypes: true }).slice(0, 30).map((d: any) => ({
-          name: d.name,
-          path: path.join(target, d.name),
-          is_dir: d.isDirectory(),
-          size: 0,
-        }));
+        const entries = fs
+          .readdirSync(target, { withFileTypes: true })
+          .map((d: any) => ({
+            name: d.name,
+            path: path.join(target, d.name),
+            is_dir: d.isDirectory(),
+            size: 0,
+            extension: d.isDirectory() ? undefined : path.extname(d.name).replace(/^\./, '') || undefined,
+          }))
+          .sort((a: any, b: any) => {
+            if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+            return a.name.localeCompare(b.name);
+          });
         return { path: target, entries };
       }
       case 'execute_circuit':
@@ -119,6 +126,7 @@ export class RealPythonBackendBridge {
           seed: args?.seed,
           noise: args?.noise,
           confirmed: args?.confirmed ?? false,
+          simulate_locally: args?.simulateLocally ?? false,
         });
       case 'get_job_status':
         return this.request({ action: 'status', job_id: args?.jobId });
