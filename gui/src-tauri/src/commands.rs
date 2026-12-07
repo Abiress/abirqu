@@ -32,11 +32,16 @@ pub struct JobInfo {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HardwareInfo {
+    pub id: String,
     pub name: String,
     pub backend_type: String,
     pub num_qubits: u32,
     pub provider: String,
     pub status: String,
+    pub queue_length: u32,
+    pub cost_per_shot: f64,
+    pub verified_on_hardware: bool,
+    pub verification_label: String,
     pub gates: Vec<String>,
 }
 
@@ -79,11 +84,16 @@ fn parse_job(data: &Value) -> JobInfo {
 
 fn parse_hardware(data: &Value) -> HardwareInfo {
     HardwareInfo {
+        id: data["id"].as_str().unwrap_or_else(|| data["name"].as_str().unwrap_or("")).to_string(),
         name: data["name"].as_str().unwrap_or("").to_string(),
         backend_type: data["type"].as_str().unwrap_or("simulator").to_string(),
         num_qubits: data["num_qubits"].as_u64().unwrap_or(0) as u32,
         provider: data["provider"].as_str().unwrap_or("").to_string(),
         status: data["status"].as_str().unwrap_or("online").to_string(),
+        queue_length: data["queue_length"].as_u64().unwrap_or(0) as u32,
+        cost_per_shot: data["cost_per_shot"].as_f64().unwrap_or(0.0),
+        verified_on_hardware: data["verified_on_hardware"].as_bool().unwrap_or(false),
+        verification_label: data["verification_label"].as_str().unwrap_or("untested on hardware").to_string(),
         gates: data["gates"]
             .as_array()
             .map(|a| a.iter().map(|g| g.as_str().unwrap_or("").to_string()).collect())
@@ -151,12 +161,14 @@ pub async fn execute_circuit(
     shots: Option<u32>,
     seed: Option<u64>,
     noise: Option<Value>,
+    confirmed: Option<bool>,
 ) -> Result<JobInfo, String> {
     let mut params = json!({
         "circuit": circuit,
         "backend": backend.unwrap_or_else(|| "abirqu_simulator".to_string()),
         "simulator": simulator.unwrap_or_else(|| "statevector".to_string()),
         "shots": shots.unwrap_or(1024),
+        "confirmed": confirmed.unwrap_or(false),
     });
     if let Some(s) = seed {
         if let Some(obj) = params.as_object_mut() {
@@ -267,6 +279,62 @@ pub async fn list_hardware(
     Ok(data["hardware"].as_array()
         .map(|a| a.iter().map(parse_hardware).collect())
         .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn provider_list(bridge: State<'_, PythonBridge>) -> Result<Value, String> {
+    let resp = send_request(&bridge, "provider_list", json!({}))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn provider_save_credential(
+    bridge: State<'_, PythonBridge>,
+    provider: String,
+    secret: String,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "provider_save_credential", json!({
+        "provider": provider,
+        "secret": secret,
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn provider_delete_credential(
+    bridge: State<'_, PythonBridge>,
+    provider: String,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "provider_delete_credential", json!({
+        "provider": provider,
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn provider_test_connection(
+    bridge: State<'_, PythonBridge>,
+    provider: String,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "provider_test_connection", json!({
+        "provider": provider,
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn estimate_job_cost(
+    bridge: State<'_, PythonBridge>,
+    circuit: CircuitData,
+    backend: String,
+    shots: u32,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "estimate_job_cost", json!({
+        "circuit": circuit,
+        "backend": backend,
+        "shots": shots,
+    }))?;
+    extract_data(resp)
 }
 
 #[tauri::command]

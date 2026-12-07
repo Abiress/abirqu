@@ -1,146 +1,12 @@
 import React from 'react';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-// @ts-ignore - Node test runner APIs for real Python subprocess backend
-import { spawn } from 'child_process';
-// @ts-ignore
-import * as path from 'path';
-// @ts-ignore
-import * as readline from 'readline';
+import { RealPythonBackendBridge } from './realBackendHelper';
 
-// Real Python headless backend bridge for Phase 2 component tests (NO MOCKED SIMULATION DATA)
-let pyProc: any = null;
-const pendingResolvers: Array<(line: string) => void> = [];
-let backendQueue: Promise<any> = Promise.resolve();
-
-function startRealPythonBackend(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const proc = (globalThis as any).process;
-    const cwd = proc ? proc.cwd() : '.';
-    const repoRoot = path.resolve(cwd, '..');
-    const scriptPath = path.join(repoRoot, 'abirqu', 'gui', 'server_headless.py');
-    const pythonCmd = proc?.env?.PYTHON || (proc?.platform === 'win32' ? 'python' : 'python3');
-
-    pyProc = spawn(pythonCmd, [scriptPath], {
-      cwd: repoRoot,
-      env: { ...(proc?.env || {}), PYTHONPATH: repoRoot },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    const rl = readline.createInterface({ input: pyProc.stdout });
-    let initialized = false;
-
-    rl.on('line', (line: string) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      if (!initialized) {
-        try {
-          const msg = JSON.parse(trimmed);
-          if (msg.event === 'ready') {
-            initialized = true;
-            resolve();
-            return;
-          }
-        } catch {
-          // ignore non-json banner if any
-        }
-      }
-      const nextResolver = pendingResolvers.shift();
-      if (nextResolver) {
-        nextResolver(trimmed);
-      }
-    });
-
-    pyProc.on('error', (err: any) => {
-      if (!initialized) reject(err);
-    });
-
-    pyProc.stderr.on('data', () => {
-      // suppress noisy warnings
-    });
-  });
-}
-
-function sendRealBackendRequest(payload: Record<string, any>): Promise<any> {
-  const exec = () =>
-    new Promise<any>((resolve, reject) => {
-      if (!pyProc || pyProc.killed) {
-        reject(new Error('Real Python backend process not running'));
-        return;
-      }
-      pendingResolvers.push((line) => {
-        try {
-          const parsed = JSON.parse(line);
-          if (parsed.status === 'error') {
-            reject(new Error(parsed.error || 'Backend error'));
-          } else {
-            resolve(parsed.data !== undefined ? parsed.data : parsed);
-          }
-        } catch (err) {
-          reject(err);
-        }
-      });
-      pyProc.stdin.write(JSON.stringify(payload) + '\n');
-    });
-
-  const chained = backendQueue.then(exec, exec);
-  backendQueue = chained.catch(() => {});
-  return chained;
-}
+const bridge = new RealPythonBackendBridge();
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (cmd: string, args?: any) => {
-    switch (cmd) {
-      case 'execute_circuit':
-        return sendRealBackendRequest({
-          action: 'execute',
-          circuit: args?.circuit,
-          backend: args?.backend ?? 'abirqu_simulator',
-          shots: args?.shots ?? 1024,
-          simulator: args?.simulator ?? 'statevector',
-          seed: args?.seed,
-          noise_model: args?.noiseModel,
-        });
-      case 'get_job_status':
-        return sendRealBackendRequest({
-          action: 'status',
-          job_id: args?.jobId,
-        });
-      case 'get_results':
-        return sendRealBackendRequest({
-          action: 'result',
-          job_id: args?.jobId,
-        });
-      case 'cancel_job':
-        await sendRealBackendRequest({
-          action: 'cancel',
-          job_id: args?.jobId,
-        });
-        return 'cancelled';
-      case 'step_circuit':
-        return sendRealBackendRequest({
-          action: 'step_circuit',
-          circuit: args?.circuit,
-          step: args?.step ?? 0,
-          breakpoints: args?.breakpoints ?? [],
-        });
-      case 'simulate_noise_lab':
-        return sendRealBackendRequest({
-          action: 'simulate_noise_lab',
-          circuit: args?.circuit,
-          noise: args?.noise ?? {},
-        });
-      case 'analyze_circuit':
-        return sendRealBackendRequest({
-          action: 'analyze_circuit',
-          circuit: args?.circuit,
-          target: args?.target ?? 'ibm',
-          optimization_level: args?.optimizationLevel ?? 1,
-        });
-      default:
-        return sendRealBackendRequest({ action: cmd, ...(args || {}) });
-    }
-  }),
+  invoke: vi.fn((cmd: string, args?: any) => bridge.invokeTauri(cmd, args)),
 }));
 
 import RunPanel from '../components/RunPanel/RunPanel';
@@ -154,14 +20,11 @@ import { useJobStore, formatRunAsCSV, formatRunAsNotebook } from '../stores/jobS
 
 describe('Phase 2 Panels Suite (Live Python server_headless.py Backend)', () => {
   beforeAll(async () => {
-    await startRealPythonBackend();
+    await bridge.start();
   }, 20000);
 
   afterAll(() => {
-    if (pyProc && !pyProc.killed) {
-      pyProc.kill();
-      pyProc = null;
-    }
+    bridge.stop();
   });
 
   it('Feature 1: RunPanel executes a real Bell circuit on Python NumPySimulator and enforces qubit limits', async () => {

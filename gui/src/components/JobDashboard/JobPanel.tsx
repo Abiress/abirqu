@@ -1,8 +1,55 @@
-import React from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useJobStore } from '../../stores/jobStore';
+import { api } from '../../api/commands';
 
 export default function JobDashboard() {
-  const { jobs, activeJobId, setActiveJob } = useJobStore();
+  const { jobs, activeJobId, setActiveJob, addJob, updateJob, setResults, clearJobs } = useJobStore();
+  const [syncing, setSyncing] = useState(false);
+
+  const syncFromBackend = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const serverJobs = await api.listJobs();
+      if (Array.isArray(serverJobs)) {
+        const existingIds = new Set(useJobStore.getState().jobs.map((j) => j.job_id));
+        for (const sj of serverJobs) {
+          if (existingIds.has(sj.job_id)) {
+            updateJob(sj);
+          } else {
+            addJob(sj);
+          }
+        }
+      }
+    } catch {
+      // ignore if backend not started yet
+    } finally {
+      setSyncing(false);
+    }
+  }, [addJob, updateJob]);
+
+  useEffect(() => {
+    syncFromBackend();
+  }, [syncFromBackend]);
+
+  const handleCancelJob = async (e: React.MouseEvent, jobId: string) => {
+    e.stopPropagation();
+    try {
+      await api.cancelJob(jobId);
+      const st = await api.getJobStatus(jobId);
+      updateJob(st);
+    } catch {}
+  };
+
+  const handleRetrieveResult = async (e: React.MouseEvent, jobId: string) => {
+    e.stopPropagation();
+    try {
+      const res = await api.getResults(jobId);
+      if (res && !res.error) {
+        setResults(jobId, res);
+        setActiveJob(jobId);
+      }
+    } catch {}
+  };
 
   const statusConfig: Record<string, { icon: string; color: string; bg: string }> = {
     completed: { icon: '✓', color: 'text-[var(--accent-success)]', bg: 'bg-[var(--accent-success)]/10' },
@@ -14,6 +61,17 @@ export default function JobDashboard() {
 
   return (
     <div className="flex flex-col h-full">
+      <div className="flex items-center justify-between px-2 py-1.5 border-b border-[var(--border)] bg-[var(--bg-card)] text-[10px]">
+        <span className="font-semibold text-[var(--text-secondary)]">Jobs ({jobs.length})</span>
+        <button
+          onClick={syncFromBackend}
+          disabled={syncing}
+          className="px-1.5 py-0.5 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)]"
+        >
+          {syncing ? 'Syncing...' : 'Refresh'}
+        </button>
+      </div>
+
       <div className="flex-1 overflow-auto p-1.5">
         {jobs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-[var(--text-muted)]">
@@ -26,10 +84,15 @@ export default function JobDashboard() {
             {jobs.map((job) => {
               const cfg = statusConfig[job.status] || statusConfig.pending;
               return (
-                <button
+                <div
                   key={job.job_id}
                   onClick={() => setActiveJob(job.job_id)}
-                  className={`w-full text-left p-2 rounded-lg text-xs transition-all duration-150 ${
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') setActiveJob(job.job_id);
+                  }}
+                  className={`w-full text-left p-2 rounded-lg text-xs transition-all duration-150 cursor-pointer ${
                     activeJobId === job.job_id
                       ? 'bg-[var(--accent-primary)]/10 border border-[var(--accent-primary)]/20'
                       : 'panel-hover border border-transparent'
@@ -43,6 +106,22 @@ export default function JobDashboard() {
                       <div className="font-mono text-[var(--text-primary)] truncate">{job.job_id.slice(0, 8)}</div>
                       <div className="text-[10px] text-[var(--text-muted)]">{job.backend} · {job.shots} shots</div>
                     </div>
+                    {(job.status === 'running' || job.status === 'pending') && (
+                      <button
+                        onClick={(e) => handleCancelJob(e, job.job_id)}
+                        className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 text-[9px]"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    {job.status === 'completed' && (
+                      <button
+                        onClick={(e) => handleRetrieveResult(e, job.job_id)}
+                        className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[9px]"
+                      >
+                        Retrieve
+                      </button>
+                    )}
                   </div>
                   {job.status === 'running' && (
                     <div className="mt-1.5 h-1 bg-[var(--bg-input)] rounded-full overflow-hidden">
@@ -55,7 +134,7 @@ export default function JobDashboard() {
                   {job.error && (
                     <div className="mt-1 text-[10px] text-[var(--accent-error)] truncate">{job.error}</div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -65,7 +144,7 @@ export default function JobDashboard() {
       {jobs.length > 0 && (
         <div className="p-2 border-t border-[var(--border)]">
           <button
-            onClick={() => useJobStore.getState().clearJobs()}
+            onClick={() => clearJobs()}
             className="w-full text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-error)] transition-colors"
           >
             Clear all

@@ -24,12 +24,40 @@ export interface JobInfo {
 }
 
 export interface HardwareInfo {
+  id?: string;
   name: string;
   backend_type: string;
   num_qubits: number;
   provider: string;
   status: string;
+  queue_length?: number;
+  cost_per_shot?: number;
+  verified_on_hardware?: boolean;
+  verification_label?: string;
   gates: string[];
+}
+
+export interface ProviderInfo {
+  provider: string;
+  has_credentials: boolean;
+  masked_secret: string;
+  storage_backend: string;
+  status: string;
+  backend_count: number;
+  queue_length: number;
+  verified_on_hardware: boolean;
+}
+
+export interface JobCostEstimate {
+  shots: number;
+  cost_per_shot: number;
+  total_cost: number;
+  estimated_time_us: number;
+  backend: string;
+  backend_type: string;
+  queue_length: number;
+  verified_on_hardware: boolean;
+  requires_confirmation: boolean;
 }
 
 export interface CircuitTemplate {
@@ -74,9 +102,10 @@ export const api = {
     shots?: number,
     noise?: { depolarizing: number; amplitudeDamping: number; phaseDamping: number; readoutError: number; enabled: boolean },
     simulator?: string,
-    seed?: number
+    seed?: number,
+    confirmed?: boolean
   ) =>
-    invoke<JobInfo>('execute_circuit', { circuit, backend, shots, noise, simulator, seed }),
+    invoke<JobInfo>('execute_circuit', { circuit, backend, shots, noise, simulator, seed, confirmed }),
 
   getJobStatus: (jobId: string) =>
     invoke<JobInfo>('get_job_status', { jobId }),
@@ -172,6 +201,26 @@ export const api = {
   listJobs: () => invoke<JobInfo[]>('list_jobs'),
 
   listHardware: () => invoke<HardwareInfo[]>('list_hardware'),
+
+  listProviders: () => invoke<{ providers: ProviderInfo[]; storage_backend: string }>('provider_list'),
+
+  saveProviderCredential: (provider: string, secret: string) =>
+    invoke<{ provider: string; saved: boolean; masked_secret: string; storage_backend: string }>(
+      'provider_save_credential',
+      { provider, secret }
+    ),
+
+  deleteProviderCredential: (provider: string) =>
+    invoke<{ provider: string; deleted: boolean }>('provider_delete_credential', { provider }),
+
+  testProviderConnection: (provider: string) =>
+    invoke<{ provider: string; connected: boolean; status: string; latency_ms?: number; backends?: string[]; message?: string }>(
+      'provider_test_connection',
+      { provider }
+    ),
+
+  estimateJobCost: (circuit: CircuitData, backend: string, shots: number) =>
+    invoke<JobCostEstimate>('estimate_job_cost', { circuit, backend, shots }),
 
   listLibraryCircuits: () => invoke<CircuitTemplate[]>('list_library_circuits'),
 
