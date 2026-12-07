@@ -16,6 +16,8 @@ export interface JobInfo {
   status: string;
   backend: string;
   shots: number;
+  simulator?: string;
+  seed?: number;
   result: any;
   progress: number;
   error?: string;

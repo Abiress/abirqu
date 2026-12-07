@@ -23,7 +23,7 @@ export const SIMULATOR_ENGINES: SimulatorEngine[] = [
 
 export default function RunPanel() {
   const { numQubits, getCircuitData } = useCircuitStore();
-  const { addJob, updateJob, setResults, activeJobId, jobs } = useJobStore();
+  const { addJob, updateJob, setResults, saveRunSnapshot, activeJobId, jobs } = useJobStore();
   const { selectedBackend, noiseConfig } = useHardwareStore();
 
   const [simulator, setSimulator] = useState<string>('statevector');
@@ -72,6 +72,21 @@ export default function RunPanel() {
           if (status.status === 'completed') {
             const results = await api.getResults(job.job_id);
             setResults(job.job_id, results);
+            if (results?.counts) {
+              saveRunSnapshot({
+                id: job.job_id,
+                label: `${simulator} (${shots} shots)`,
+                backend: selectedBackend,
+                simulator,
+                shots,
+                seed: seedVal,
+                versions: { sdk: '1.2.5', gui: '1.2.5' },
+                circuit,
+                noise: noiseConfig.enabled ? noiseConfig : undefined,
+                counts: results.counts,
+                probabilities: results.probabilities,
+              });
+            }
             setProgress(1.0);
             setRunning(false);
           } else if (status.status === 'failed' || status.status === 'cancelled') {
@@ -91,7 +106,7 @@ export default function RunPanel() {
       setErrorMsg(err?.message || String(err));
       setRunning(false);
     }
-  }, [running, isQubitLimitExceeded, getCircuitData, seed, selectedBackend, shots, noiseConfig, simulator, addJob, updateJob, setResults]);
+  }, [running, isQubitLimitExceeded, getCircuitData, seed, selectedBackend, shots, noiseConfig, simulator, addJob, updateJob, setResults, saveRunSnapshot]);
 
   const handleCancel = useCallback(async () => {
     if (activeJobId) {
