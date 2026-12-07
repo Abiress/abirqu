@@ -56,6 +56,10 @@ pub struct CircuitTemplate {
     pub gates: Vec<GateData>,
     pub tags: Vec<String>,
     pub difficulty: String,
+    pub explanation: Option<String>,
+    pub expected_result: Option<String>,
+    pub parameterizable: Option<bool>,
+    pub param_defaults: Option<Value>,
 }
 
 fn send_request(bridge: &PythonBridge, action: &str, extra: Value) -> Result<Value, String> {
@@ -124,6 +128,10 @@ fn parse_template(data: &Value) -> CircuitTemplate {
             .map(|a| a.iter().map(|t| t.as_str().unwrap_or("").to_string()).collect())
             .unwrap_or_default(),
         difficulty: data["difficulty"].as_str().unwrap_or("beginner").to_string(),
+        explanation: data["explanation"].as_str().map(|s| s.to_string()),
+        expected_result: data["expected_result"].as_str().map(|s| s.to_string()),
+        parameterizable: data["parameterizable"].as_bool(),
+        param_defaults: data.get("param_defaults").cloned(),
     }
 }
 
@@ -333,6 +341,52 @@ pub async fn estimate_job_cost(
         "circuit": circuit,
         "backend": backend,
         "shots": shots,
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn list_tutorials(bridge: State<'_, PythonBridge>) -> Result<Value, String> {
+    let resp = send_request(&bridge, "list_tutorials", json!({}))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn get_tutorial(bridge: State<'_, PythonBridge>, tutorial_id: String) -> Result<Value, String> {
+    let resp = send_request(&bridge, "get_tutorial", json!({ "tutorial_id": tutorial_id }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn run_tutorial_cell(bridge: State<'_, PythonBridge>, code: String) -> Result<Value, String> {
+    let resp = send_request(&bridge, "run_tutorial_cell", json!({ "code": code }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn check_tutorial_answer(
+    bridge: State<'_, PythonBridge>,
+    tutorial_id: String,
+    code: String,
+    expected_substring: Option<String>,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "check_tutorial_answer", json!({
+        "tutorial_id": tutorial_id,
+        "code": code,
+        "expected_substring": expected_substring,
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn generate_library_circuit(
+    bridge: State<'_, PythonBridge>,
+    template_id: String,
+    params: Value,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "generate_library_circuit", json!({
+        "template_id": template_id,
+        "params": params,
     }))?;
     extract_data(resp)
 }

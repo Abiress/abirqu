@@ -70,6 +70,26 @@ export interface CircuitTemplate {
   gates: GateData[];
   tags: string[];
   difficulty: string;
+  explanation?: string;
+  expected_result?: string;
+  parameterizable?: boolean;
+  param_defaults?: Record<string, any>;
+}
+
+export interface TutorialSummary {
+  id: string;
+  index: number;
+  filename: string;
+  title: string;
+  cell_count: number;
+}
+
+export interface TutorialDetail {
+  id: string;
+  title: string;
+  markdown: string;
+  cells: Array<{ cell_index: number; code: string }>;
+  check_prompt: string;
 }
 
 export interface CircuitAnalysisMetrics {
@@ -223,6 +243,23 @@ export const api = {
     invoke<JobCostEstimate>('estimate_job_cost', { circuit, backend, shots }),
 
   listLibraryCircuits: () => invoke<CircuitTemplate[]>('list_library_circuits'),
+
+  generateLibraryCircuit: (templateId: string, params: Record<string, any>) =>
+    invoke<CircuitData & { expected_result?: string }>('generate_library_circuit', { templateId, params }),
+
+  listTutorials: () => invoke<{ tutorials: TutorialSummary[]; total: number }>('list_tutorials'),
+
+  getTutorial: (tutorialId: string) => invoke<TutorialDetail>('get_tutorial', { tutorialId }),
+
+  runTutorialCell: (code: string) =>
+    invoke<{ success: boolean; stdout: string; stderr: string; duration_ms: number }>('run_tutorial_cell', { code }),
+
+  checkTutorialAnswer: (tutorialId: string, code: string, expectedSubstring?: string) =>
+    invoke<{ tutorial_id: string; passed: boolean; feedback: string; stdout: string }>('check_tutorial_answer', {
+      tutorialId,
+      code,
+      expectedSubstring,
+    }),
 
   loadCircuitFromLibrary: (templateId: string) =>
     invoke<CircuitData>('load_circuit_from_library', { templateId }),

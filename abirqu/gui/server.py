@@ -115,6 +115,11 @@ class QuantumServer:
         self._handlers['provider_delete_credential'] = self._handle_provider_delete_credential
         self._handlers['provider_test_connection'] = self._handle_provider_test_connection
         self._handlers['estimate_job_cost'] = self._handle_estimate_job_cost
+        self._handlers['list_tutorials'] = self._handle_list_tutorials
+        self._handlers['get_tutorial'] = self._handle_get_tutorial
+        self._handlers['run_tutorial_cell'] = self._handle_run_tutorial_cell
+        self._handlers['check_tutorial_answer'] = self._handle_check_tutorial_answer
+        self._handlers['generate_library_circuit'] = self._handle_generate_library_circuit
 
     def _load_verified_hardware_ids(self) -> set:
         """Scan docs/hardware_evidence/*.json for valid job_id + timestamp evidence files."""
@@ -1296,6 +1301,38 @@ class QuantumServer:
             'backends': backends,
             'storage_backend': self.keychain.storage_backend,
         }
+
+    def _handle_list_tutorials(self, request: Dict) -> Dict:
+        from abirqu.gui.tutorials_runner import TutorialsManager
+        tm = TutorialsManager()
+        items = tm.list_tutorials()
+        return {'tutorials': items, 'total': len(items)}
+
+    def _handle_get_tutorial(self, request: Dict) -> Dict:
+        from abirqu.gui.tutorials_runner import TutorialsManager
+        tm = TutorialsManager()
+        return tm.get_tutorial(str(request.get('tutorial_id', '')))
+
+    def _handle_run_tutorial_cell(self, request: Dict) -> Dict:
+        from abirqu.gui.tutorials_runner import TutorialsManager
+        tm = TutorialsManager()
+        return tm.run_cell(str(request.get('code', '')))
+
+    def _handle_check_tutorial_answer(self, request: Dict) -> Dict:
+        from abirqu.gui.tutorials_runner import TutorialsManager
+        tm = TutorialsManager()
+        return tm.check_answer(
+            str(request.get('tutorial_id', '')),
+            str(request.get('code', '')),
+            request.get('expected_substring'),
+        )
+
+    def _handle_generate_library_circuit(self, request: Dict) -> Dict:
+        from abirqu.gui.circuit_library import CircuitLibraryPanel
+        lib = CircuitLibraryPanel()
+        template_id = str(request.get('template_id', ''))
+        params = request.get('params', {}) or {}
+        return lib.generate_parameterized(template_id, params)
 
     def _handle_hardware(self, request: Dict) -> Dict:
         return {'hardware': list(self.hardware_registry.values())}

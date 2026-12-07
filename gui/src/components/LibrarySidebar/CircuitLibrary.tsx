@@ -17,6 +17,8 @@ export default function LibrarySidebar({ serverReady = false }: Props) {
   const [search, setSearch] = useState('');
   const [selectedCat, setSelectedCat] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [paramValues, setParamValues] = useState<Record<string, { num_qubits?: number; theta?: number }>>({});
+  const [insertedId, setInsertedId] = useState<string | null>(null);
   const { loadFromTemplate } = useCircuitStore();
 
   useEffect(() => {
@@ -38,7 +40,9 @@ export default function LibrarySidebar({ serverReady = false }: Props) {
       if (!cancelled) setLoading(false);
     };
     load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [serverReady]);
 
   const categories = [...new Set(templates.map((t) => t.category))];
@@ -47,19 +51,33 @@ export default function LibrarySidebar({ serverReady = false }: Props) {
     if (selectedCat && t.category !== selectedCat) return false;
     if (search) {
       const q = search.toLowerCase();
-      return t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q) ||
-        t.tags.some((tag) => tag.toLowerCase().includes(q));
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        t.tags.some((tag) => tag.toLowerCase().includes(q))
+      );
     }
     return true;
   });
 
   const handleLoad = async (t: CircuitTemplate) => {
+    const customParams = paramValues[t.template_id];
     try {
-      const circuit = await api.loadCircuitFromLibrary(t.template_id);
-      loadFromTemplate(circuit);
+      if (t.parameterizable && customParams) {
+        const gen = await api.generateLibraryCircuit(t.template_id, {
+          ...(t.param_defaults || {}),
+          ...customParams,
+        });
+        loadFromTemplate({ num_qubits: gen.num_qubits, gates: gen.gates });
+      } else {
+        const circuit = await api.loadCircuitFromLibrary(t.template_id);
+        loadFromTemplate(circuit);
+      }
     } catch {
       loadFromTemplate({ num_qubits: t.num_qubits, gates: t.gates });
     }
+    setInsertedId(t.template_id);
+    setTimeout(() => setInsertedId(null), 1500);
   };
 
   if (!serverReady) {
@@ -91,7 +109,7 @@ export default function LibrarySidebar({ serverReady = false }: Props) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search circuits..."
+            placeholder="Search algorithms (Bell, QFT, Grover, VQE, QAOA)..."
             className="w-full pl-7 pr-2 py-1.5 rounded-lg text-xs bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border)] focus:border-[var(--border-focus)] focus:outline-none transition-colors placeholder:text-[var(--text-muted)]"
           />
         </div>
@@ -112,38 +130,87 @@ export default function LibrarySidebar({ serverReady = false }: Props) {
       </div>
 
       {/* Templates */}
-      <div className="flex-1 overflow-auto p-2 space-y-1.5">
-        {filtered.map((t) => (
-          <button
-            key={t.template_id}
-            onClick={() => handleLoad(t)}
-            className="w-full text-left p-2.5 rounded-lg panel-hover border border-transparent group transition-all"
-          >
-            <div className="flex items-start justify-between">
-              <span className="font-medium text-xs text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                {t.name}
-              </span>
-              <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${DIFF_COLORS[t.difficulty] || ''}`}>
-                {t.difficulty}
-              </span>
-            </div>
-            <div className="mt-1 text-[10px] text-[var(--text-muted)] line-clamp-2">{t.description}</div>
-            <div className="mt-1.5 flex items-center gap-2 text-[10px] text-[var(--text-secondary)]">
-              <span>{t.num_qubits} qubits</span>
-              <span>·</span>
-              <span>depth {t.depth}</span>
-              <span>·</span>
-              <span>{t.gates.length} gates</span>
-            </div>
-            <div className="mt-1.5 flex gap-1 flex-wrap">
-              {t.tags.slice(0, 4).map((tag) => (
-                <span key={tag} className="px-1.5 py-0.5 rounded-full bg-[var(--bg-input)] text-[9px] text-[var(--text-muted)]">
-                  {tag}
+      <div className="flex-1 overflow-auto p-2 space-y-2">
+        {filtered.map((t) => {
+          const pv = paramValues[t.template_id] || t.param_defaults || {};
+          return (
+            <div
+              key={t.template_id}
+              className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] space-y-1.5"
+            >
+              <div className="flex items-start justify-between">
+                <span className="font-semibold text-xs text-[var(--text-primary)]">{t.name}</span>
+                <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${DIFF_COLORS[t.difficulty] || ''}`}>
+                  {t.difficulty}
                 </span>
-              ))}
+              </div>
+
+              <div className="text-[10px] text-[var(--text-secondary)]">
+                {t.explanation || t.description}
+              </div>
+
+              {t.expected_result && (
+                <div className="p-1.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-[9px] font-mono text-emerald-300">
+                  Verified expected: {t.expected_result}
+                </div>
+              )}
+
+              {t.parameterizable && (
+                <div className="flex items-center gap-2 pt-1 text-[10px]">
+                  {pv.num_qubits !== undefined && (
+                    <label className="flex items-center gap-1 text-[var(--text-muted)]">
+                      Qubits:
+                      <input
+                        type="number"
+                        aria-label={`${t.name} qubits`}
+                        min={2}
+                        max={8}
+                        value={pv.num_qubits}
+                        onChange={(e) =>
+                          setParamValues((prev) => ({
+                            ...prev,
+                            [t.template_id]: { ...pv, num_qubits: Number(e.target.value) },
+                          }))
+                        }
+                        className="w-12 px-1 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border)] font-mono text-[var(--text-primary)]"
+                      />
+                    </label>
+                  )}
+                  {pv.theta !== undefined && (
+                    <label className="flex items-center gap-1 text-[var(--text-muted)]">
+                      θ (rad):
+                      <input
+                        type="number"
+                        step="0.1"
+                        aria-label={`${t.name} theta`}
+                        value={pv.theta}
+                        onChange={(e) =>
+                          setParamValues((prev) => ({
+                            ...prev,
+                            [t.template_id]: { ...pv, theta: Number(e.target.value) },
+                          }))
+                        }
+                        className="w-14 px-1 py-0.5 rounded bg-[var(--bg-input)] border border-[var(--border)] font-mono text-[var(--text-primary)]"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                  {t.num_qubits}q · depth {t.depth} · {t.gates.length} gates
+                </span>
+                <button
+                  onClick={() => handleLoad(t)}
+                  className="px-2.5 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-semibold transition-all"
+                >
+                  {insertedId === t.template_id ? 'Inserted ✓' : 'Insert into Composer'}
+                </button>
+              </div>
             </div>
-          </button>
-        ))}
+          );
+        })}
         {filtered.length === 0 && (
           <div className="text-center py-8 text-[var(--text-muted)]">
             <span className="text-2xl block mb-2 opacity-30">📚</span>
