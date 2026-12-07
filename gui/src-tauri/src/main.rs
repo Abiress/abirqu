@@ -46,6 +46,8 @@ fn main() {
             commands::run_tutorial_cell,
             commands::check_tutorial_answer,
             commands::generate_library_circuit,
+            commands::nl2q_generate,
+            commands::run_variational_workbench,
             commands::list_library_circuits,
             commands::load_circuit_from_library,
             commands::save_circuit_to_library,

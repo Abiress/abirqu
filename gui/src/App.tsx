@@ -27,12 +27,13 @@ import CommandPalette from './components/CommandPalette/CommandPalette';
 import RunPanel from './components/RunPanel/RunPanel';
 import CircuitAnalysisPanel from './components/CircuitAnalysis/CircuitAnalysisPanel';
 import TutorialsPanel from './components/Tutorials/TutorialsPanel';
+import VariationalWorkbench from './components/Variational/VariationalWorkbench';
 import { useJobStore } from './stores/jobStore';
 import { useHardwareStore } from './stores/hardwareStore';
 import { useThemeStore } from './stores/themeStore';
 import { api } from './api/commands';
 
-export type LeftTab = 'circuit' | 'code' | 'qasm' | 'analysis' | 'library' | 'tutorials' | 'framework' | 'explorer' | 'qec' | 'qcomm' | 'domain' | 'security' | 'plugins' | 'askq' | 'settings';
+export type LeftTab = 'circuit' | 'code' | 'qasm' | 'analysis' | 'library' | 'tutorials' | 'variational' | 'framework' | 'explorer' | 'qec' | 'qcomm' | 'domain' | 'security' | 'plugins' | 'askq' | 'settings';
 type RightPanel = 'measurement' | 'state' | 'bloch' | 'debugger';
 type SideTab = 'run' | 'hardware' | 'jobs' | 'noise';
 type BottomTab = 'console' | 'results';
@@ -127,6 +128,7 @@ export default function App() {
               <EditorTab active={leftTab === 'analysis'} onClick={() => setLeftTab('analysis')} icon="📐" label="Analysis" />
               <EditorTab active={leftTab === 'library'} onClick={() => setLeftTab('library')} icon="📚" label="Library" />
               <EditorTab active={leftTab === 'tutorials'} onClick={() => setLeftTab('tutorials')} icon="🎓" label="Tutorials" />
+              <EditorTab active={leftTab === 'variational'} onClick={() => setLeftTab('variational')} icon="📈" label="VQE/QAOA" />
               <EditorTab active={leftTab === 'framework'} onClick={() => setLeftTab('framework')} icon="🔗" label="Frameworks" />
               <EditorTab active={leftTab === 'explorer'} onClick={() => setLeftTab('explorer')} icon="📁" label="Explorer" />
               <EditorTab active={leftTab === 'qec'} onClick={() => setLeftTab('qec')} icon="🛡" label="QEC" />
@@ -159,6 +161,7 @@ export default function App() {
               {leftTab === 'analysis' && <CircuitAnalysisPanel />}
               {leftTab === 'library' && <LibrarySidebar serverReady={serverReady} />}
               {leftTab === 'tutorials' && <TutorialsPanel />}
+              {leftTab === 'variational' && <VariationalWorkbench />}
               {leftTab === 'framework' && <FrameworkPanel />}
               {leftTab === 'explorer' && <ExplorerPanel />}
               {leftTab === 'qec' && <QECPanel />}

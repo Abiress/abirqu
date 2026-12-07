@@ -164,6 +164,44 @@ export class RealPythonBackendBridge {
           target: args?.target ?? 'ibm',
           optimization_level: args?.optimizationLevel ?? 1,
         });
+      case 'list_library_circuits': {
+        const res = await this.request({ action: 'library' });
+        return res.builtin || [];
+      }
+      case 'generate_library_circuit':
+        return this.request({
+          action: 'generate_library_circuit',
+          template_id: args?.templateId,
+          params: args?.params || {},
+        });
+      case 'list_tutorials':
+        return this.request({ action: 'list_tutorials' });
+      case 'get_tutorial':
+        return this.request({ action: 'get_tutorial', tutorial_id: args?.tutorialId });
+      case 'run_tutorial_cell':
+        return this.request({ action: 'run_tutorial_cell', code: args?.code });
+      case 'check_tutorial_answer':
+        return this.request({
+          action: 'check_tutorial_answer',
+          tutorial_id: args?.tutorialId,
+          code: args?.code,
+          expected_substring: args?.expectedSubstring,
+        });
+      case 'nl2q_generate':
+        return this.request({
+          action: 'nl2q_generate',
+          prompt: args?.prompt,
+          opt_in: args?.optIn,
+          api_key: args?.apiKey,
+        });
+      case 'run_variational_workbench':
+        return this.request({
+          action: 'run_variational_workbench',
+          mode: args?.mode ?? 'vqe',
+          seed: args?.seed ?? 42,
+          max_iter: args?.maxIter ?? 20,
+          optimizer: args?.optimizer ?? 'Parameter-Shift',
+        });
       default:
         return this.request({ action: cmd, ...(args || {}) });
     }

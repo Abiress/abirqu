@@ -261,6 +261,35 @@ export const api = {
       expectedSubstring,
     }),
 
+  nl2qGenerate: (prompt: string, optIn: boolean, apiKey: string) =>
+    invoke<{
+      label: string;
+      ai_generated: boolean;
+      auto_executed: boolean;
+      prompt: string;
+      summary: string;
+      circuit: CircuitData;
+      success: boolean;
+    }>('nl2q_generate', { prompt, optIn, apiKey }),
+
+  runVariationalWorkbench: (
+    mode: 'vqe' | 'qaoa',
+    seed: number,
+    maxIter: number = 20,
+    optimizer: string = 'Parameter-Shift'
+  ) =>
+    invoke<{
+      mode: string;
+      optimizer: string;
+      seed: number;
+      history: Array<{ iteration: number; energy: number; params: number[] }>;
+      sweep: Array<{ theta: number; energy: number }>;
+      landscape: { x_vals: number[]; y_vals: number[]; z_grid: number[][] };
+      best_energy: number;
+      best_params: number[];
+      success: boolean;
+    }>('run_variational_workbench', { mode, seed, maxIter, optimizer }),
+
   loadCircuitFromLibrary: (templateId: string) =>
     invoke<CircuitData>('load_circuit_from_library', { templateId }),
 

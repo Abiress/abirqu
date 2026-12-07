@@ -392,6 +392,38 @@ pub async fn generate_library_circuit(
 }
 
 #[tauri::command]
+pub async fn nl2q_generate(
+    bridge: State<'_, PythonBridge>,
+    prompt: String,
+    opt_in: bool,
+    api_key: String,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "nl2q_generate", json!({
+        "prompt": prompt,
+        "opt_in": opt_in,
+        "api_key": api_key,
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
+pub async fn run_variational_workbench(
+    bridge: State<'_, PythonBridge>,
+    mode: String,
+    seed: i64,
+    max_iter: u32,
+    optimizer: Option<String>,
+) -> Result<Value, String> {
+    let resp = send_request(&bridge, "run_variational_workbench", json!({
+        "mode": mode,
+        "seed": seed,
+        "max_iter": max_iter,
+        "optimizer": optimizer.unwrap_or_else(|| "Parameter-Shift".to_string()),
+    }))?;
+    extract_data(resp)
+}
+
+#[tauri::command]
 pub async fn list_library_circuits(
     bridge: State<'_, PythonBridge>,
 ) -> Result<Vec<CircuitTemplate>, String> {
