@@ -74,16 +74,20 @@ def test_tutorials_included_in_built_wheel_and_loadable_from_installed_prefix(tm
     import sys
     import zipfile
     from pathlib import Path
+    import pytest
     from abirqu.gui.tutorials_runner import TutorialsManager
+
+    pytest.importorskip("setuptools")
+    pytest.importorskip("wheel")
 
     wheel_dir = tmp_path / "wheels"
     wheel_dir.mkdir()
-    subprocess.run(
+    res = subprocess.run(
         [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", str(wheel_dir), "."],
-        check=True,
         capture_output=True,
         text=True,
     )
+    assert res.returncode == 0, f"pip wheel failed:\n{res.stdout}\n{res.stderr}"
     wheels = list(wheel_dir.glob("abirqu-*.whl"))
     assert len(wheels) == 1
 
