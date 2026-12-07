@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useCircuitStore } from '../../stores/circuitStore';
+import { useJobStore } from '../../stores/jobStore';
 import { api, GateData } from '../../api/commands';
 
 export interface AmplitudeEntry {
@@ -20,6 +21,13 @@ export interface BlochVectorEntry {
   entanglement: number;
 }
 
+export interface DensityMatrixCell {
+  real: number;
+  imag: number;
+  magnitude: number;
+  phase: number;
+}
+
 export interface StepDebugState {
   step: number;
   total_steps: number;
@@ -28,17 +36,21 @@ export interface StepDebugState {
   hit_breakpoint: boolean;
   amplitudes: AmplitudeEntry[];
   bloch_vectors: BlochVectorEntry[];
+  density_matrix?: DensityMatrixCell[][] | null;
   probabilities: Record<string, number>;
   success: boolean;
 }
 
 export default function StepDebugger() {
   const { getCircuitData, numQubits } = useCircuitStore();
+  const { activeJobId, results } = useJobStore();
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [breakpoints, setBreakpoints] = useState<number[]>([]);
   const [debugData, setDebugData] = useState<StepDebugState | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const [leftView, setLeftView] = useState<'amplitudes' | 'density' | 'histogram'>('amplitudes');
+  const [sampledOverlay, setSampledOverlay] = useState<Record<string, number> | null>(null);
   const playTimerRef = useRef<number | null>(null);
 
   const circuit = getCircuitData();
@@ -221,56 +233,200 @@ export default function StepDebugger() {
 
       {/* Split Views: Amplitudes & Bloch Spheres */}
       <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-2 p-3 overflow-hidden">
-        {/* Left: Statevector Amplitude Table with Phase-Coloured Bars */}
+        {/* Left: Statevector Amplitudes / Density Matrix / Exact vs Sampled */}
         <div className="flex flex-col border border-[var(--border)] rounded-xl bg-[var(--bg-card)] overflow-hidden">
-          <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-panel)] flex items-center justify-between">
-            <span className="font-semibold text-xs text-[var(--text-primary)]">Statevector Amplitudes & Phase</span>
-            <span className="text-[10px] text-[var(--text-muted)] font-mono">
-              Dim: {debugData?.amplitudes?.length || 2 ** numQubits}
+          <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-panel)] flex items-center justify-between gap-2">
+            <span className="font-semibold text-xs text-[var(--text-primary)]">
+              {leftView === 'amplitudes' && 'Statevector Amplitudes & Phase'}
+              {leftView === 'density' && 'Density Matrix ρ = |ψ⟩⟨ψ|'}
+              {leftView === 'histogram' && 'Exact vs Sampled Histogram'}
             </span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setLeftView('amplitudes')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${leftView === 'amplitudes' ? 'bg-violet-600 text-white' : 'bg-[var(--bg-input)] text-[var(--text-muted)]'}`}
+              >
+                |ψ⟩
+              </button>
+              <button
+                onClick={() => setLeftView('density')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${leftView === 'density' ? 'bg-violet-600 text-white' : 'bg-[var(--bg-input)] text-[var(--text-muted)]'}`}
+              >
+                ρ
+              </button>
+              <button
+                onClick={() => setLeftView('histogram')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${leftView === 'histogram' ? 'bg-violet-600 text-white' : 'bg-[var(--bg-input)] text-[var(--text-muted)]'}`}
+              >
+                Hist
+              </button>
+              <span className="text-[10px] text-[var(--text-muted)] font-mono ml-1">
+                Dim: {debugData?.amplitudes?.length || 2 ** numQubits}
+              </span>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-[var(--border)]/50 p-2 space-y-1">
-            {debugData?.amplitudes?.map((entry) => {
-              // Hue mapped to phase angle in [-pi, pi]
-              const phaseDeg = (entry.phase * 180) / Math.PI;
-              const hue = Math.round(((entry.phase + Math.PI) / (2 * Math.PI)) * 360);
-              const barColor = `hsl(${hue}, 85%, 55%)`;
+          {leftView === 'amplitudes' && (
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--border)]/50 p-2 space-y-1">
+              {debugData?.amplitudes?.map((entry) => {
+                // Hue mapped to phase angle in [-pi, pi]
+                const phaseDeg = (entry.phase * 180) / Math.PI;
+                const hue = Math.round(((entry.phase + Math.PI) / (2 * Math.PI)) * 360);
+                const barColor = `hsl(${hue}, 85%, 55%)`;
 
-              return (
-                <div key={entry.basis} className="p-1.5 rounded hover:bg-[var(--bg-hover)] space-y-1">
-                  <div className="flex items-center justify-between font-mono">
-                    <span className="text-[11px] font-bold text-violet-400">|{entry.basis}⟩</span>
-                    <span className="text-[10px] text-[var(--text-muted)]">
-                      {(entry.probability * 100).toFixed(2)}%
+                return (
+                  <div key={entry.basis} className="p-1.5 rounded hover:bg-[var(--bg-hover)] space-y-1">
+                    <div className="flex items-center justify-between font-mono">
+                      <span className="text-[11px] font-bold text-violet-400">|{entry.basis}⟩</span>
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        {(entry.probability * 100).toFixed(2)}%
+                      </span>
+                    </div>
+
+                    {/* Phase-Coloured Amplitude Bar */}
+                    <div className="w-full h-3 bg-[var(--bg-input)] rounded overflow-hidden relative">
+                      <div
+                        className="h-full transition-all duration-300 rounded"
+                        style={{
+                          width: `${Math.max(entry.magnitude > 1e-6 ? 4 : 0, entry.magnitude * 100)}%`,
+                          backgroundColor: barColor,
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[9px] text-[var(--text-muted)] font-mono">
+                      <span>
+                        α = {entry.real >= 0 ? '+' : ''}
+                        {entry.real.toFixed(4)} {entry.imag >= 0 ? '+' : ''}
+                        {entry.imag.toFixed(4)}i
+                      </span>
+                      <span>
+                        θ = {phaseDeg.toFixed(1)}° ({entry.phase.toFixed(2)} rad)
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {leftView === 'density' && (
+            <div className="flex-1 overflow-auto p-3">
+              {debugData?.density_matrix ? (
+                <div className="space-y-2">
+                  <div className="text-[10px] text-[var(--text-muted)] flex justify-between font-mono">
+                    <span>Matrix dimension: {debugData.density_matrix.length}×{debugData.density_matrix.length}</span>
+                    <span>
+                      Tr(ρ) = {debugData.density_matrix.reduce((acc, row, idx) => acc + row[idx].real, 0).toFixed(4)}
                     </span>
                   </div>
-
-                  {/* Phase-Coloured Amplitude Bar */}
-                  <div className="w-full h-3 bg-[var(--bg-input)] rounded overflow-hidden relative">
-                    <div
-                      className="h-full transition-all duration-300 rounded"
-                      style={{
-                        width: `${Math.max(entry.magnitude > 1e-6 ? 4 : 0, entry.magnitude * 100)}%`,
-                        backgroundColor: barColor,
-                      }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[9px] text-[var(--text-muted)] font-mono">
-                    <span>
-                      α = {entry.real >= 0 ? '+' : ''}
-                      {entry.real.toFixed(4)} {entry.imag >= 0 ? '+' : ''}
-                      {entry.imag.toFixed(4)}i
-                    </span>
-                    <span>
-                      θ = {phaseDeg.toFixed(1)}° ({entry.phase.toFixed(2)} rad)
-                    </span>
+                  <div
+                    className="grid gap-1"
+                    style={{ gridTemplateColumns: `repeat(${debugData.density_matrix.length}, minmax(36px, 1fr))` }}
+                  >
+                    {debugData.density_matrix.flatMap((row, r) =>
+                      row.map((cell, c) => {
+                        const hue = Math.round(((cell.phase + Math.PI) / (2 * Math.PI)) * 360);
+                        const opacity = Math.min(1, Math.max(0.08, cell.magnitude * 1.5));
+                        return (
+                          <div
+                            key={`${r}-${c}`}
+                            title={`ρ[${r},${c}] = ${cell.real.toFixed(4)} ${cell.imag >= 0 ? '+' : ''}${cell.imag.toFixed(4)}i (|ρ|=${cell.magnitude.toFixed(4)})`}
+                            className="p-1 rounded border border-[var(--border)] text-center font-mono text-[9px]"
+                            style={{ backgroundColor: `hsla(${hue}, 80%, 50%, ${opacity})` }}
+                          >
+                            {cell.magnitude.toFixed(2)}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+              ) : (
+                <div className="text-[11px] text-[var(--text-muted)] text-center py-6">
+                  Density matrix view is available for circuits up to 4 qubits.
+                </div>
+              )}
+            </div>
+          )}
+
+          {leftView === 'histogram' && (
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {(() => {
+                const activeCounts = activeJobId && results[activeJobId]?.counts
+                  ? (results[activeJobId].counts as Record<string, number>)
+                  : sampledOverlay;
+                const totalSampled = activeCounts
+                  ? Object.values(activeCounts).reduce((a, b) => a + b, 0)
+                  : 0;
+                const exactProbs = debugData?.probabilities || {};
+                const states = Array.from(
+                  new Set([
+                    ...(debugData?.amplitudes?.map((a) => a.basis) || []),
+                    ...Object.keys(exactProbs),
+                    ...Object.keys(activeCounts || {}),
+                  ])
+                ).sort();
+
+                return (
+                  <>
+                    <div className="flex items-center justify-between text-[10px]">
+                      <div className="flex items-center gap-3">
+                        <span className="flex items-center gap-1 text-emerald-400">
+                          <span className="w-2 h-2 rounded-sm bg-emerald-400 inline-block" /> Exact
+                        </span>
+                        <span className="flex items-center gap-1 text-violet-400">
+                          <span className="w-2 h-2 rounded-sm bg-violet-500 inline-block" /> Sampled ({totalSampled} shots)
+                        </span>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          try {
+                            const sub = {
+                              num_qubits: circuit.num_qubits,
+                              gates: (circuit.gates || []).slice(0, currentStep),
+                            };
+                            const job = await api.executeCircuit(sub, 'abirqu_simulator', 1024);
+                            if (job.result?.counts) {
+                              setSampledOverlay(job.result.counts);
+                            } else if (job.job_id) {
+                              const res = await api.getResults(job.job_id);
+                              if (res?.counts) setSampledOverlay(res.counts);
+                            }
+                          } catch {}
+                        }}
+                        className="px-2 py-0.5 rounded bg-violet-600/20 text-violet-300 border border-violet-500/30 hover:bg-violet-600/30"
+                      >
+                        Sample 1024 Shots
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {states.map((s) => {
+                        const pExact = exactProbs[s] ?? debugData?.amplitudes?.find((a) => a.basis === s)?.probability ?? 0;
+                        const pSampled = totalSampled > 0 && activeCounts ? (activeCounts[s] || 0) / totalSampled : 0;
+                        return (
+                          <div key={s} className="space-y-0.5 font-mono text-[10px]">
+                            <div className="flex justify-between">
+                              <span className="font-bold text-[var(--text-primary)]">|{s}⟩</span>
+                              <span className="text-[var(--text-muted)]">
+                                Exact {(pExact * 100).toFixed(1)}% · Sampled {(pSampled * 100).toFixed(1)}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 bg-[var(--bg-input)] rounded overflow-hidden">
+                              <div className="h-full bg-emerald-400" style={{ width: `${pExact * 100}%` }} />
+                            </div>
+                            <div className="h-1.5 bg-[var(--bg-input)] rounded overflow-hidden">
+                              <div className="h-full bg-violet-500" style={{ width: `${pSampled * 100}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </div>
 
         {/* Right: Per-Qubit Reduced Bloch Spheres & Entanglement Gauges */}

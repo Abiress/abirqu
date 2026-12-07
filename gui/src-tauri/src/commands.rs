@@ -204,6 +204,22 @@ pub async fn simulate_noise_lab(
 }
 
 #[tauri::command]
+pub async fn analyze_circuit(
+    bridge: State<'_, PythonBridge>,
+    circuit: CircuitData,
+    target: Option<String>,
+    optimization_level: Option<u32>,
+) -> Result<Value, String> {
+    let params = json!({
+        "circuit": circuit,
+        "target": target.unwrap_or_else(|| "ibm".to_string()),
+        "optimization_level": optimization_level.unwrap_or(1),
+    });
+    let resp = send_request(&bridge, "analyze_circuit", params)?;
+    extract_data(resp)
+}
+
+#[tauri::command]
 pub async fn get_job_status(
     bridge: State<'_, PythonBridge>,
     job_id: String,

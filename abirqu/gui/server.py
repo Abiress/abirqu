@@ -92,6 +92,7 @@ class QuantumServer:
         self._handlers['list_jobs'] = self._handle_list_jobs
         self._handlers['step_circuit'] = self._handle_step_circuit
         self._handlers['simulate_noise_lab'] = self._handle_simulate_noise_lab
+        self._handlers['analyze_circuit'] = self._handle_analyze_circuit
 
     def _register_default_hardware(self):
         self.hardware_registry = {
@@ -588,6 +589,22 @@ class QuantumServer:
         next_gate = all_gates[target_step] if target_step < total_steps else None
         hit_breakpoint = target_step in breakpoints
 
+        density_matrix = None
+        if np is not None and num_qubits <= 4:
+            rho = np.outer(sv, np.conj(sv))
+            density_matrix = [
+                [
+                    {
+                        'real': float(val.real),
+                        'imag': float(val.imag),
+                        'magnitude': float(abs(val)),
+                        'phase': float(np.angle(val)),
+                    }
+                    for val in row
+                ]
+                for row in rho
+            ]
+
         return {
             'step': target_step,
             'total_steps': total_steps,
@@ -596,7 +613,179 @@ class QuantumServer:
             'hit_breakpoint': hit_breakpoint,
             'amplitudes': amplitudes,
             'bloch_vectors': bloch_vectors,
+            'density_matrix': density_matrix,
             'probabilities': exact_probs,
+            'success': True,
+        }
+
+    def _compute_circuit_metrics(self, circuit) -> Dict[str, Any]:
+        """Compute exact depth, gate counts, two-qubit count, critical path, and timing."""
+        from abirqu.transpiler.scheduling import SchedulingPass
+
+        gates = list(getattr(circuit, 'gates', []))
+        num_qubits = getattr(circuit, 'num_qubits', 1)
+        gate_counts: Dict[str, int] = {}
+        two_qubit_count = 0
+        single_qubit_count = 0
+
+        # Track per-qubit latest layer and predecessor index to reconstruct the critical path
+        qubit_layer: Dict[int, int] = {q: 0 for q in range(num_qubits)}
+        qubit_last_gate: Dict[int, int] = {}
+        gate_layers: List[int] = []
+        predecessors: List[Optional[int]] = []
+
+        for idx, g in enumerate(gates):
+            name = g.name.upper()
+            gate_counts[name] = gate_counts.get(name, 0) + 1
+            qubits = list(g.qubits)
+            if len(qubits) >= 2:
+                two_qubit_count += 1
+            else:
+                single_qubit_count += 1
+
+            best_prev: Optional[int] = None
+            best_layer = 0
+            for q in qubits:
+                ql = qubit_layer.get(q, 0)
+                if ql > best_layer:
+                    best_layer = ql
+                    best_prev = qubit_last_gate.get(q)
+                elif ql == best_layer and best_prev is None and q in qubit_last_gate:
+                    best_prev = qubit_last_gate[q]
+
+            this_layer = best_layer + 1
+            gate_layers.append(this_layer)
+            predecessors.append(best_prev)
+            for q in qubits:
+                qubit_layer[q] = this_layer
+                qubit_last_gate[q] = idx
+
+        depth = max(gate_layers) if gate_layers else 0
+        critical_path: List[Dict[str, Any]] = []
+        if gate_layers:
+            end_idx = max(range(len(gate_layers)), key=lambda i: gate_layers[i])
+            chain_indices: List[int] = []
+            cur: Optional[int] = end_idx
+            while cur is not None:
+                chain_indices.append(cur)
+                cur = predecessors[cur]
+            for idx in reversed(chain_indices):
+                g = gates[idx]
+                critical_path.append({
+                    'index': idx,
+                    'name': g.name,
+                    'qubits': list(g.qubits),
+                    'layer': gate_layers[idx],
+                })
+
+        scheduler = SchedulingPass()
+        sched = scheduler.schedule(circuit)
+        estimated_time_ns = float(scheduler.get_total_time(sched))
+
+        serialized_gates = [
+            {'name': g.name, 'qubits': list(g.qubits), 'params': [float(p) for p in g.params]}
+            for g in gates
+        ]
+
+        return {
+            'num_qubits': num_qubits,
+            'depth': int(depth),
+            'total_gates': len(gates),
+            'single_qubit_gates': single_qubit_count,
+            'two_qubit_gates': two_qubit_count,
+            'gate_counts': gate_counts,
+            'critical_path': critical_path,
+            'estimated_time_ns': estimated_time_ns,
+            'gates': serialized_gates,
+        }
+
+    def _build_coupling_map_info(self, target_str: str, num_qubits: int) -> Dict[str, Any]:
+        """Build coupling map matching TranspilerPipeline._route for visualization."""
+        import math
+        from abirqu.transpiler import TargetBackend
+        from abirqu.transpiler.topology import CouplingMap
+
+        target_enum = TargetBackend(target_str) if target_str in [t.value for t in TargetBackend] else TargetBackend.GENERIC
+        side = max(1, math.ceil(math.sqrt(max(1, num_qubits))))
+
+        if target_enum == TargetBackend.IBM:
+            coupling = CouplingMap.heavy_hex(side, side)
+            topo_name = f"Heavy-Hex / Grid ({side}x{side})"
+        elif target_enum in (TargetBackend.GOOGLE, TargetBackend.OQC, TargetBackend.NEUTRAL_ATOM):
+            coupling = CouplingMap.grid(side, side)
+            topo_name = f"2D Grid ({side}x{side})"
+        elif target_enum in (TargetBackend.IONQ, TargetBackend.QUANTINUUM):
+            coupling = CouplingMap.all_to_all(num_qubits)
+            topo_name = "All-to-All"
+        elif target_enum in (TargetBackend.RIGETTI, TargetBackend.SPINQ):
+            coupling = CouplingMap.linear_chain(num_qubits)
+            topo_name = "Linear Chain"
+        else:
+            coupling = CouplingMap.all_to_all(num_qubits)
+            topo_name = "All-to-All (Generic)"
+
+        return {
+            'target': target_enum.value,
+            'topology': topo_name,
+            'num_qubits': coupling.num_qubits,
+            'edges': [[int(u), int(v)] for u, v in coupling.edges],
+        }
+
+    def _handle_analyze_circuit(self, request: Dict) -> Dict:
+        """
+        Analyze circuit metrics (depth, gate counts, 2Q count, critical path) and
+        preview transpilation against a target backend & coupling map with before/after diff.
+        """
+        import abirqu
+        from abirqu.transpiler import TargetBackend, TranspilerPipeline
+
+        circuit_data = request.get('circuit', {})
+        target_str = str(request.get('target', 'ibm')).lower()
+        opt_level = int(request.get('optimization_level', 1))
+
+        if isinstance(circuit_data, dict):
+            num_qubits = circuit_data.get('num_qubits', 2)
+            gates = circuit_data.get('gates', [])
+        elif isinstance(circuit_data, abirqu.Circuit):
+            num_qubits = circuit_data.num_qubits
+            gates = [{'name': g.name, 'qubits': list(g.qubits), 'params': list(g.params)} for g in circuit_data.gates]
+        else:
+            num_qubits = 2
+            gates = []
+
+        circuit = abirqu.Circuit(num_qubits)
+        for gate in gates:
+            if isinstance(gate, dict) and gate.get('name') and gate.get('qubits'):
+                circuit.add_gate(gate['name'], gate['qubits'], gate.get('params'))
+
+        before_metrics = self._compute_circuit_metrics(circuit)
+
+        target_enum = TargetBackend(target_str) if target_str in [t.value for t in TargetBackend] else TargetBackend.GENERIC
+        pipeline = TranspilerPipeline(target=target_enum, optimization_level=opt_level)
+        transpiled_circuit = pipeline.transpile(circuit)
+        after_metrics = self._compute_circuit_metrics(transpiled_circuit)
+        coupling_info = self._build_coupling_map_info(target_enum.value, num_qubits)
+
+        all_gate_names = sorted(set(before_metrics['gate_counts'].keys()) | set(after_metrics['gate_counts'].keys()))
+        gate_count_diff = {
+            name: after_metrics['gate_counts'].get(name, 0) - before_metrics['gate_counts'].get(name, 0)
+            for name in all_gate_names
+        }
+
+        return {
+            'target': target_enum.value,
+            'optimization_level': opt_level,
+            'native_gates': pipeline.get_native_gates(),
+            'coupling_map': coupling_info,
+            'before': before_metrics,
+            'after': after_metrics,
+            'diff': {
+                'depth_delta': after_metrics['depth'] - before_metrics['depth'],
+                'total_gates_delta': after_metrics['total_gates'] - before_metrics['total_gates'],
+                'two_qubit_delta': after_metrics['two_qubit_gates'] - before_metrics['two_qubit_gates'],
+                'time_ns_delta': after_metrics['estimated_time_ns'] - before_metrics['estimated_time_ns'],
+                'gate_count_diff': gate_count_diff,
+            },
             'success': True,
         }
 

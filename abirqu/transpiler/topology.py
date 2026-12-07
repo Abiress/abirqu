@@ -28,6 +28,11 @@ class CouplingMap:
             self._adj[u].add(v)
             self._adj[v].add(u)
 
+    @property
+    def qubits(self) -> List[int]:
+        """Return list of qubit indices in the coupling map."""
+        return list(range(self.num_qubits))
+
     def are_connected(self, q0: int, q1: int) -> bool:
         """Check if two qubits are directly connected."""
         return q1 in self._adj[q0]

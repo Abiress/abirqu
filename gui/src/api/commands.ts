@@ -42,6 +42,23 @@ export interface CircuitTemplate {
   difficulty: string;
 }
 
+export interface CircuitAnalysisMetrics {
+  num_qubits: number;
+  depth: number;
+  total_gates: number;
+  single_qubit_gates: number;
+  two_qubit_gates: number;
+  gate_counts: Record<string, number>;
+  critical_path: Array<{
+    index: number;
+    name: string;
+    qubits: number[];
+    layer: number;
+  }>;
+  estimated_time_ns: number;
+  gates: GateData[];
+}
+
 export const api = {
   startServer: () => invoke<string>('start_server'),
   stopServer: () => invoke<string>('stop_server'),
@@ -91,6 +108,14 @@ export const api = {
         purity: number;
         entanglement: number;
       }>;
+      density_matrix?: Array<
+        Array<{
+          real: number;
+          imag: number;
+          magnitude: number;
+          phase: number;
+        }>
+      > | null;
       probabilities: Record<string, number>;
       success: boolean;
     }>('step_circuit', { circuit, step, breakpoints }),
@@ -114,6 +139,33 @@ export const api = {
       };
       success: boolean;
     }>('simulate_noise_lab', { circuit, noise }),
+
+  analyzeCircuit: (
+    circuit: CircuitData,
+    target: string = 'ibm',
+    optimizationLevel: number = 1
+  ) =>
+    invoke<{
+      target: string;
+      optimization_level: number;
+      native_gates: string[];
+      coupling_map: {
+        target: string;
+        topology: string;
+        num_qubits: number;
+        edges: [number, number][];
+      };
+      before: CircuitAnalysisMetrics;
+      after: CircuitAnalysisMetrics;
+      diff: {
+        depth_delta: number;
+        total_gates_delta: number;
+        two_qubit_delta: number;
+        time_ns_delta: number;
+        gate_count_diff: Record<string, number>;
+      };
+      success: boolean;
+    }>('analyze_circuit', { circuit, target, optimizationLevel }),
 
   listJobs: () => invoke<JobInfo[]>('list_jobs'),
 

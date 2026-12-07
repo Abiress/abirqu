@@ -48,6 +48,15 @@ def test_step_debugger_bell_analytic():
         assert abs(bv["purity"] - 0.5) < 1e-9
         assert abs(bv["entanglement"] - 1.0) < 1e-9
 
+    # Density matrix rho = |Bell><Bell| check: rho[0,0]=0.5, rho[3,3]=0.5, rho[0,3]=0.5
+    rho = s2["density_matrix"]
+    assert rho is not None and len(rho) == 4
+    assert abs(rho[0][0]["real"] - 0.5) < 1e-9
+    assert abs(rho[3][3]["real"] - 0.5) < 1e-9
+    assert abs(rho[0][3]["magnitude"] - 0.5) < 1e-9
+    trace = sum(rho[i][i]["real"] for i in range(4))
+    assert abs(trace - 1.0) < 1e-9
+
 
 def test_step_debugger_ghz_analytic():
     """Verify 3-qubit GHZ state (|000> + |111>)/sqrt(2) within 1e-9."""
