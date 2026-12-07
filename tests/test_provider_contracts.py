@@ -1,13 +1,17 @@
 """
 Universal Provider Contract Test Suite
-Phase 3.3 Acceptance: Every provider adapter passes the same contract test suite against a mock server.
-Verifies credentials handling, connection, execution contract, and hardware evidence labeling.
+Phase 3 Acceptance: Every provider adapter passes the same contract test suite against a mock server.
+Verifies OS keychain credential storage, token masking, connection testing, queue & cost estimation,
+explicit confirmation gate for real/paid hardware, persistent job history, and hardware evidence labeling.
 """
-import os
 import json
+import os
+import time
 import pytest
 from abirqu import Circuit
+from abirqu.gui.server import QuantumServer
 from abirqu.hardware.cloud_manager import CloudManager, CloudProvider, ProviderStatus
+from abirqu.hardware.keychain import KeychainCredentialStore, mask_secret
 
 
 ALL_PROVIDERS = [
@@ -26,7 +30,7 @@ ALL_PROVIDERS = [
 
 @pytest.mark.parametrize("provider", ALL_PROVIDERS)
 def test_provider_credential_and_connection_contract(provider):
-    """Every provider must conform to credential registration and connect."""
+    """Every provider must conform to credential registration, masking, and connection test contract."""
     cm = CloudManager()
     cm.add_credentials(provider, api_key="mock_test_token_12345")
     assert provider in cm.credentials
@@ -36,19 +40,125 @@ def test_provider_credential_and_connection_contract(provider):
     assert cm.get_status(provider) == ProviderStatus.CONNECTED
 
 
+@pytest.mark.parametrize("provider", ALL_PROVIDERS)
+def test_provider_server_keychain_and_connection_contract(provider, tmp_path):
+    """Server provider handlers must store masked credentials and pass connection checks without leaking secrets."""
+    db_file = str(tmp_path / "jobs.db")
+    server = QuantumServer(jobs_db_path=db_file)
+    secret_val = f"sk-secret-mock-{provider.value}-9876"
+
+    save_resp = server.handle_request({
+        "action": "provider_save_credential",
+        "provider": provider.value,
+        "secret": secret_val,
+    })
+    assert save_resp["status"] == "ok"
+    assert save_resp["data"]["saved"] is True
+    assert secret_val not in json.dumps(save_resp)
+    assert save_resp["data"]["masked_secret"].endswith("9876")
+
+    list_resp = server.handle_request({"action": "provider_list"})
+    assert list_resp["status"] == "ok"
+    assert secret_val not in json.dumps(list_resp)
+    matched = [p for p in list_resp["data"]["providers"] if p["provider"] == provider.value]
+    assert len(matched) == 1 and matched[0]["has_credentials"] is True
+
+    test_resp = server.handle_request({
+        "action": "provider_test_connection",
+        "provider": provider.value,
+    })
+    assert test_resp["status"] == "ok"
+    assert test_resp["data"]["connected"] is True
+    assert secret_val not in json.dumps(test_resp)
+
+    del_resp = server.handle_request({
+        "action": "provider_delete_credential",
+        "provider": provider.value,
+    })
+    assert del_resp["status"] == "ok"
+    assert del_resp["data"]["deleted"] is True
+
+
+def test_keychain_masking_and_ephemeral_fallback():
+    assert mask_secret("abcdef1234").endswith("1234")
+    assert "abcdef" not in mask_secret("abcdef1234")
+    store = KeychainCredentialStore()
+    store._backend_name = "memory_ephemeral"
+    backend = store.set_secret("ibm_quantum", "my-super-secret-xyz9")
+    assert backend == "memory_ephemeral"
+    assert store.get_secret("ibm_quantum") == "my-super-secret-xyz9"
+    assert store.get_masked_secret("ibm_quantum").endswith("xyz9")
+    assert store.delete_secret("ibm_quantum") is True
+    assert store.has_secret("ibm_quantum") is False
+
+
 def test_provider_hardware_evidence_registry_compliance():
     """Verify that only providers with committed evidence files are labeled as verified on hardware."""
     evidence_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "hardware_evidence")
     assert os.path.isdir(evidence_dir), "docs/hardware_evidence must exist"
 
     evidence_files = [f for f in os.listdir(evidence_dir) if f.endswith(".json")]
-    # If any evidence files exist, they must be valid and conform to schema
     for ef in evidence_files:
         with open(os.path.join(evidence_dir, ef)) as fh:
             data = json.load(fh)
             assert "job_id" in data and data["job_id"], f"Evidence {ef} missing job_id"
             assert "timestamp" in data and data["timestamp"], f"Evidence {ef} missing timestamp"
             assert "backend" in data and data["backend"], f"Evidence {ef} missing backend"
+
+    server = QuantumServer()
+    hw = server.get_hardware()
+    assert len(hw) >= 10
+    for item in hw:
+        if item["type"] == "real":
+            assert "queue_length" in item
+            if not evidence_files:
+                assert item["verified_on_hardware"] is False
+                assert item["verification_label"] == "untested on hardware"
+
+
+def test_cost_estimation_and_confirmation_gate(tmp_path):
+    """Real/paid hardware execution must estimate costs and refuse without explicit confirmation."""
+    db_file = str(tmp_path / "jobs.db")
+    server = QuantumServer(jobs_db_path=db_file)
+    circuit = {"num_qubits": 2, "gates": [{"name": "H", "qubits": [0]}, {"name": "CNOT", "qubits": [0, 1]}]}
+
+    est_resp = server.handle_request({
+        "action": "estimate_job_cost",
+        "circuit": circuit,
+        "backend": "ionq_aria",
+        "shots": 500,
+    })
+    assert est_resp["status"] == "ok"
+    assert est_resp["data"]["requires_confirmation"] is True
+    assert est_resp["data"]["total_cost"] == pytest.approx(5.0)  # 500 * 0.01
+
+    # Refused without confirmation
+    unconfirmed = server.handle_request({
+        "action": "execute",
+        "circuit": circuit,
+        "backend": "ionq_aria",
+        "shots": 500,
+    })
+    assert unconfirmed["status"] == "error"
+    assert "CONFIRMATION_REQUIRED" in unconfirmed["error"]
+
+    # Succeeds once explicitly confirmed
+    confirmed = server.handle_request({
+        "action": "execute",
+        "circuit": circuit,
+        "backend": "ionq_aria",
+        "shots": 500,
+        "confirmed": True,
+    })
+    assert confirmed["status"] == "ok"
+    job_id = confirmed["data"]["job_id"]
+    time.sleep(0.25)
+
+    # Persistent history available in a brand new server instance backed by the same DB
+    server2 = QuantumServer(jobs_db_path=db_file)
+    listed = server2.handle_request({"action": "list_jobs"})
+    assert listed["status"] == "ok"
+    assert any(j["job_id"] == job_id for j in listed["data"]["jobs"])
 
 
 def test_mock_backend_circuit_execution_contract():
@@ -64,4 +174,3 @@ def test_mock_backend_circuit_execution_contract():
     assert result.get("success") is True
     counts = result.get("counts", {})
     assert "00" in counts or "11" in counts
-

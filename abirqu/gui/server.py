@@ -6,6 +6,7 @@ REST + WebSocket server for the quantum IDE.
 Handles circuit compilation, job execution, and real-time streaming.
 """
 import json
+import os
 import threading
 import time
 import uuid
@@ -63,7 +64,7 @@ class QuantumJob:
 class QuantumServer:
     """REST + WebSocket backend server for the quantum IDE."""
 
-    def __init__(self, host: str = 'localhost', port: int = 8765):
+    def __init__(self, host: str = 'localhost', port: int = 8765, jobs_db_path: Optional[str] = None):
         self.host = host
         self.port = port
         self.jobs: Dict[str, QuantumJob] = {}
@@ -79,6 +80,22 @@ class QuantumServer:
             'hardware_update': [],
             'circuit_update': [],
         }
+
+        from abirqu.hardware.cloud_manager import CloudManager
+        from abirqu.hardware.keychain import KeychainCredentialStore
+        from abirqu.quantum_os.cost import CostEstimator
+        from abirqu.quantum_os.queue import JobQueue
+
+        self.cloud_manager = CloudManager()
+        self.keychain = KeychainCredentialStore()
+        self.cost_estimator = CostEstimator()
+        self._job_queue: Optional[JobQueue] = None
+        try:
+            db_target = jobs_db_path or os.path.expanduser("~/.abirqu/ide_jobs.db")
+            self._job_queue = JobQueue(db_path=db_target)
+        except Exception:
+            self._job_queue = None
+
         self._register_default_handlers()
         self._register_default_hardware()
 
@@ -93,28 +110,62 @@ class QuantumServer:
         self._handlers['step_circuit'] = self._handle_step_circuit
         self._handlers['simulate_noise_lab'] = self._handle_simulate_noise_lab
         self._handlers['analyze_circuit'] = self._handle_analyze_circuit
+        self._handlers['provider_list'] = self._handle_provider_list
+        self._handlers['provider_save_credential'] = self._handle_provider_save_credential
+        self._handlers['provider_delete_credential'] = self._handle_provider_delete_credential
+        self._handlers['provider_test_connection'] = self._handle_provider_test_connection
+        self._handlers['estimate_job_cost'] = self._handle_estimate_job_cost
+
+    def _load_verified_hardware_ids(self) -> set:
+        """Scan docs/hardware_evidence/*.json for valid job_id + timestamp evidence files."""
+        verified = set()
+        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        evidence_dir = os.path.join(repo_root, "docs", "hardware_evidence")
+        if not os.path.isdir(evidence_dir):
+            return verified
+        for fname in os.listdir(evidence_dir):
+            if not fname.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(evidence_dir, fname), "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if data.get("job_id") and data.get("timestamp") and data.get("backend"):
+                    verified.add(str(data["backend"]).lower())
+                    if data.get("provider"):
+                        verified.add(str(data["provider"]).lower())
+            except Exception:
+                continue
+        return verified
 
     def _register_default_hardware(self):
-        self.hardware_registry = {
+        verified_ids = self._load_verified_hardware_ids()
+        entries = {
             'abirqu_simulator': {
+                'id': 'abirqu_simulator',
                 'name': 'AbirQu Simulator',
                 'type': 'simulator',
                 'num_qubits': 30,
                 'status': 'online',
                 'provider': 'AbirQu',
                 'max_shots': 100000,
+                'queue_length': 0,
+                'cost_per_shot': 0.0,
                 'gates': ['H', 'X', 'Y', 'Z', 'CNOT', 'CZ', 'T', 'S', 'Rx', 'Ry', 'Rz', 'SWAP', 'Toffoli'],
             },
             'abirqu_clifford': {
+                'id': 'abirqu_clifford',
                 'name': 'AbirQu Clifford',
                 'type': 'simulator',
                 'num_qubits': 100,
                 'status': 'online',
                 'provider': 'AbirQu',
                 'max_shots': 1000000,
+                'queue_length': 0,
+                'cost_per_shot': 0.0,
                 'gates': ['H', 'X', 'Y', 'Z', 'CNOT', 'CZ', 'S'],
             },
             'abirqu_gpu': {
+                'id': 'abirqu_gpu',
                 'name': 'AbirQu GPU',
                 'type': 'simulator',
                 'num_qubits': 40,
@@ -122,9 +173,144 @@ class QuantumServer:
                 'provider': 'AbirQu',
                 'max_shots': 100000,
                 'gpu': True,
+                'queue_length': 0,
+                'cost_per_shot': 0.0,
                 'gates': ['H', 'X', 'Y', 'Z', 'CNOT', 'CZ', 'T', 'S', 'Rx', 'Ry', 'Rz', 'SWAP', 'Toffoli'],
             },
+            'ibm_fez': {
+                'id': 'ibm_fez',
+                'name': 'IBM Fez (Heron r2)',
+                'type': 'real',
+                'num_qubits': 156,
+                'status': 'offline',
+                'provider': 'ibm_quantum',
+                'max_shots': 10000,
+                'queue_length': 12,
+                'cost_per_shot': 0.001,
+                'gates': ['ECR', 'ID', 'RZ', 'SX', 'X'],
+            },
+            'ionq_aria': {
+                'id': 'ionq_aria',
+                'name': 'IonQ Aria-1',
+                'type': 'real',
+                'num_qubits': 25,
+                'status': 'offline',
+                'provider': 'ionq',
+                'max_shots': 10000,
+                'queue_length': 4,
+                'cost_per_shot': 0.01,
+                'gates': ['GPI', 'GPI2', 'MS'],
+            },
+            'rigetti_ankaa': {
+                'id': 'rigetti_ankaa',
+                'name': 'Rigetti Ankaa-3',
+                'type': 'real',
+                'num_qubits': 84,
+                'status': 'offline',
+                'provider': 'rigetti',
+                'max_shots': 10000,
+                'queue_length': 7,
+                'cost_per_shot': 0.001,
+                'gates': ['RX', 'RZ', 'CZ', 'ISWAP'],
+            },
+            'quantinuum_h1': {
+                'id': 'quantinuum_h1',
+                'name': 'Quantinuum H1-1',
+                'type': 'real',
+                'num_qubits': 20,
+                'status': 'offline',
+                'provider': 'quantinuum',
+                'max_shots': 10000,
+                'queue_length': 9,
+                'cost_per_shot': 0.015,
+                'gates': ['RZ', 'RY', 'ZZ', 'MS'],
+            },
+            'aws_sv1': {
+                'id': 'aws_sv1',
+                'name': 'AWS Braket SV1',
+                'type': 'simulator',
+                'num_qubits': 34,
+                'status': 'offline',
+                'provider': 'aws_braket',
+                'max_shots': 100000,
+                'queue_length': 1,
+                'cost_per_shot': 0.00075,
+                'gates': ['H', 'X', 'Y', 'Z', 'CNOT', 'CZ', 'RX', 'RY', 'RZ'],
+            },
+            'azure_ionq': {
+                'id': 'azure_ionq',
+                'name': 'Azure Quantum (IonQ)',
+                'type': 'real',
+                'num_qubits': 25,
+                'status': 'offline',
+                'provider': 'azure_quantum',
+                'max_shots': 10000,
+                'queue_length': 5,
+                'cost_per_shot': 0.01,
+                'gates': ['H', 'X', 'Y', 'Z', 'CNOT', 'RX', 'RY', 'RZ'],
+            },
+            'google_weber': {
+                'id': 'google_weber',
+                'name': 'Google Quantum (Weber)',
+                'type': 'real',
+                'num_qubits': 53,
+                'status': 'offline',
+                'provider': 'google_quantum',
+                'max_shots': 10000,
+                'queue_length': 18,
+                'cost_per_shot': 0.002,
+                'gates': ['PhasedXPow', 'XPow', 'YPow', 'CZ'],
+            },
+            'pasqal_fresnel': {
+                'id': 'pasqal_fresnel',
+                'name': 'Pasqal Fresnel',
+                'type': 'real',
+                'num_qubits': 100,
+                'status': 'offline',
+                'provider': 'pasqal',
+                'max_shots': 5000,
+                'queue_length': 6,
+                'cost_per_shot': 0.001,
+                'gates': ['RY', 'RZ', 'CZ'],
+            },
+            'oqc_lucy': {
+                'id': 'oqc_lucy',
+                'name': 'OQC Lucy',
+                'type': 'real',
+                'num_qubits': 8,
+                'status': 'offline',
+                'provider': 'oqc',
+                'max_shots': 10000,
+                'queue_length': 3,
+                'cost_per_shot': 0.001,
+                'gates': ['RZ', 'SX', 'CNOT'],
+            },
+            'quera_aquila': {
+                'id': 'quera_aquila',
+                'name': 'QuEra Aquila',
+                'type': 'real',
+                'num_qubits': 256,
+                'status': 'offline',
+                'provider': 'quera',
+                'max_shots': 1000,
+                'queue_length': 8,
+                'cost_per_shot': 0.0005,
+                'gates': ['RY', 'RZ', 'CZ'],
+            },
         }
+        for key, item in entries.items():
+            is_sim = item['type'] == 'simulator'
+            is_verified = (key.lower() in verified_ids) or (item['provider'].lower() in verified_ids)
+            item['verified_on_hardware'] = bool(is_verified and not is_sim)
+            item['verification_label'] = (
+                'local simulator'
+                if is_sim
+                else ('verified on hardware' if item['verified_on_hardware'] else 'untested on hardware')
+            )
+            # Reflect credential status if already configured
+            if not is_sim and self.keychain.has_secret(item['provider']):
+                item['status'] = 'online'
+        self.hardware_registry = entries
 
     def on(self, event: str, callback: Callable):
         if event not in self._callbacks:
@@ -187,12 +373,103 @@ class QuantumServer:
         'monte_carlo': 24,
     }
 
+    def _find_backend_entry(self, backend: str) -> Optional[Dict]:
+        key = str(backend).lower()
+        for k, entry in self.hardware_registry.items():
+            if k.lower() == key or str(entry.get('name', '')).lower() == key:
+                return entry
+        return None
+
+    def _compute_cost_estimate(self, circuit_data: Any, backend: str, shots: int) -> Dict[str, Any]:
+        import abirqu
+        if isinstance(circuit_data, dict):
+            num_qubits = int(circuit_data.get('num_qubits', 1))
+            gates = circuit_data.get('gates', [])
+        elif isinstance(circuit_data, abirqu.Circuit):
+            num_qubits = circuit_data.num_qubits
+            gates = [{'name': g.name, 'qubits': list(g.qubits)} for g in circuit_data.gates]
+        else:
+            num_qubits = 2
+            gates = []
+
+        c = abirqu.Circuit(max(1, num_qubits))
+        for g in gates:
+            if isinstance(g, dict) and g.get('name') and g.get('qubits'):
+                c.add_gate(g['name'], g['qubits'], g.get('params'))
+
+        entry = self._find_backend_entry(backend)
+        hw_type = entry.get('type', 'simulator') if entry else 'simulator'
+        cost_per_shot = float(entry.get('cost_per_shot', 0.0)) if entry else 0.0
+        if cost_per_shot > 0:
+            self.cost_estimator.set_cost(backend, cost_per_shot)
+        est = self.cost_estimator.estimate(c, backend, shots)
+        # Simulators are free locally
+        if hw_type == 'simulator' and cost_per_shot == 0.0:
+            est['cost_per_shot'] = 0.0
+            est['total_cost'] = 0.0
+        est['backend_type'] = hw_type
+        est['queue_length'] = int(entry.get('queue_length', 0)) if entry else 0
+        est['verified_on_hardware'] = bool(entry.get('verified_on_hardware', False)) if entry else False
+        est['requires_confirmation'] = bool(hw_type == 'real' or est['total_cost'] > 0)
+        return est
+
+    def _handle_estimate_job_cost(self, request: Dict) -> Dict:
+        circuit_data = request.get('circuit', {})
+        backend = request.get('backend', 'abirqu_simulator')
+        shots = int(request.get('shots', 1024))
+        return self._compute_cost_estimate(circuit_data, backend, shots)
+
+    def _persist_job(self, job: QuantumJob):
+        if self._job_queue is None:
+            return
+        try:
+            import abirqu
+            from abirqu.quantum_os.job import JobState, QuantumJob as OSJob
+            cd = job.circuit if isinstance(job.circuit, dict) else {'num_qubits': 2, 'gates': []}
+            circ = abirqu.Circuit(int(cd.get('num_qubits', 2)))
+            for g in cd.get('gates', []):
+                if isinstance(g, dict) and g.get('name') and g.get('qubits'):
+                    circ.add_gate(g['name'], g['qubits'], g.get('params'))
+            state_map = {
+                JobStatus.PENDING: JobState.QUEUED,
+                JobStatus.RUNNING: JobState.RUNNING,
+                JobStatus.COMPLETED: JobState.COMPLETED,
+                JobStatus.FAILED: JobState.FAILED,
+                JobStatus.CANCELLED: JobState.CANCELED,
+            }
+            os_job = OSJob(
+                circuit=circ,
+                backend_name=job.backend,
+                shots=job.shots,
+                job_id=job.job_id,
+                state=state_map.get(job.status, JobState.QUEUED),
+                created_at=job.created_at,
+                started_at=job.started_at,
+                completed_at=job.completed_at,
+                result=job.result,
+                error=job.error,
+                metadata={'simulator': job.simulator, 'seed': job.seed},
+            )
+            self._job_queue.enqueue(os_job)
+            if job.status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+                self._job_queue.update_state(job.job_id, state_map[job.status], result=job.result, error=job.error)
+        except Exception:
+            pass
+
     def _handle_execute(self, request: Dict) -> Dict:
         circuit_data = request.get('circuit', {})
         backend = request.get('backend', 'abirqu_simulator')
         simulator = request.get('simulator', 'statevector')
-        shots = request.get('shots', 1024)
+        shots = int(request.get('shots', 1024))
         seed = request.get('seed')
+        confirmed = bool(request.get('confirmed', False))
+
+        est = self._compute_cost_estimate(circuit_data, backend, shots)
+        if est['requires_confirmation'] and not confirmed:
+            raise ValueError(
+                f"CONFIRMATION_REQUIRED: Backend '{backend}' ({est['backend_type']}) requires explicit user confirmation. "
+                f"Estimated cost: {est['total_cost']:.4f} credits for {shots} shots."
+            )
 
         num_qubits = circuit_data.get('num_qubits', 1) if isinstance(circuit_data, dict) else getattr(circuit_data, 'num_qubits', 1)
         sim_key = str(simulator).lower()
@@ -211,6 +488,7 @@ class QuantumServer:
         )
         with self._lock:
             self.jobs[job_id] = job
+        self._persist_job(job)
 
         thread = threading.Thread(target=self._execute_job, args=(job,), daemon=True)
         thread.start()
@@ -221,6 +499,7 @@ class QuantumServer:
     def _execute_job(self, job: QuantumJob):
         try:
             if job.status == JobStatus.CANCELLED:
+                self._persist_job(job)
                 return
             job.status = JobStatus.RUNNING
             job.started_at = time.time()
@@ -231,6 +510,7 @@ class QuantumServer:
             time.sleep(0.04)
 
             if job.status == JobStatus.CANCELLED:
+                self._persist_job(job)
                 return
 
             job.progress = 0.65
@@ -238,12 +518,14 @@ class QuantumServer:
 
             result = self._simulate_circuit(job.circuit, job.shots, job.simulator, job.seed)
             if job.status == JobStatus.CANCELLED:
+                self._persist_job(job)
                 return
 
             job.result = result
             job.status = JobStatus.COMPLETED
             job.completed_at = time.time()
             job.progress = 1.0
+            self._persist_job(job)
 
             self._emit('job_update', job.to_dict())
             self._log_event('job_completed', {
@@ -254,6 +536,7 @@ class QuantumServer:
             job.status = JobStatus.FAILED
             job.error = str(e)
             job.completed_at = time.time()
+            self._persist_job(job)
             self._emit('job_update', job.to_dict())
 
     def _simulate_circuit(self, circuit_data: Any, shots: int, simulator: str = 'statevector', seed: Optional[int] = None) -> Dict:
@@ -499,10 +782,14 @@ class QuantumServer:
 
     def _handle_cancel(self, request: Dict) -> Dict:
         job_id = request.get('job_id', '')
+        job = None
         with self._lock:
             if job_id in self.jobs:
                 self.jobs[job_id].status = JobStatus.CANCELLED
-                return self.jobs[job_id].to_dict()
+                job = self.jobs[job_id]
+        if job is not None:
+            self._persist_job(job)
+            return job.to_dict()
         return {'error': 'Job not found'}
 
     def _handle_status(self, request: Dict) -> Dict:
@@ -510,6 +797,22 @@ class QuantumServer:
         with self._lock:
             if job_id in self.jobs:
                 return self.jobs[job_id].to_dict()
+        if self._job_queue is not None:
+            try:
+                pjob = self._job_queue.get_job(job_id)
+                if pjob is not None:
+                    st = 'cancelled' if pjob.state.value == 'canceled' else pjob.state.value
+                    return {
+                        'job_id': pjob.job_id,
+                        'backend': pjob.backend_name,
+                        'shots': pjob.shots,
+                        'status': st,
+                        'result': pjob.result,
+                        'progress': 1.0 if st == 'completed' else 0.0,
+                        'error': pjob.error,
+                    }
+            except Exception:
+                pass
         return {'error': 'Job not found'}
 
     def _handle_result(self, request: Dict) -> Dict:
@@ -520,6 +823,15 @@ class QuantumServer:
                 if job.status == JobStatus.COMPLETED:
                     return job.result or {}
                 return {'status': job.status.value}
+        if self._job_queue is not None:
+            try:
+                pjob = self._job_queue.get_job(job_id)
+                if pjob is not None:
+                    if pjob.result:
+                        return pjob.result
+                    return {'status': pjob.state.value}
+            except Exception:
+                pass
         return {'error': 'Job not found'}
 
     def _handle_step_circuit(self, request: Dict) -> Dict:
@@ -894,12 +1206,124 @@ class QuantumServer:
             'success': True,
         }
 
+    def _handle_provider_list(self, request: Dict) -> Dict:
+        from abirqu.hardware.cloud_manager import CloudProvider
+        verified_ids = self._load_verified_hardware_ids()
+        providers = []
+        for p in CloudProvider:
+            if p == CloudProvider.ABIRQU_LOCAL:
+                continue
+            info = self.cloud_manager.get_provider_info(p)
+            has_keychain = self.keychain.has_secret(p.value)
+            masked = self.keychain.get_masked_secret(p.value) if has_keychain else ''
+            backends = [b for b in self.hardware_registry.values() if b.get('provider', '').lower() == p.value.lower()]
+            providers.append({
+                'provider': p.value,
+                'has_credentials': bool(has_keychain or info['has_credentials']),
+                'masked_secret': masked,
+                'storage_backend': self.keychain.storage_backend,
+                'status': info['connection']['status'],
+                'backend_count': len(backends),
+                'queue_length': sum(int(b.get('queue_length', 0)) for b in backends),
+                'verified_on_hardware': p.value.lower() in verified_ids,
+            })
+        return {'providers': providers, 'storage_backend': self.keychain.storage_backend}
+
+    def _handle_provider_save_credential(self, request: Dict) -> Dict:
+        from abirqu.hardware.cloud_manager import CloudProvider
+        provider_str = str(request.get('provider', '')).lower().strip()
+        secret = str(request.get('secret', '')).strip()
+        if not provider_str or not secret:
+            raise ValueError("Both provider and secret are required")
+
+        provider_enum = CloudProvider(provider_str)
+        backend_used = self.keychain.set_secret(provider_str, secret)
+        self.cloud_manager.add_credentials(provider_enum, api_key=secret, token=secret)
+
+        # Mark corresponding hardware online when credential is stored
+        for item in self.hardware_registry.values():
+            if str(item.get('provider', '')).lower() == provider_str:
+                item['status'] = 'online'
+
+        return {
+            'provider': provider_str,
+            'saved': True,
+            'masked_secret': self.keychain.get_masked_secret(provider_str),
+            'storage_backend': backend_used,
+        }
+
+    def _handle_provider_delete_credential(self, request: Dict) -> Dict:
+        from abirqu.hardware.cloud_manager import CloudProvider
+        provider_str = str(request.get('provider', '')).lower().strip()
+        removed = self.keychain.delete_secret(provider_str)
+        try:
+            provider_enum = CloudProvider(provider_str)
+            self.cloud_manager.credentials.pop(provider_enum, None)
+            self.cloud_manager.disconnect(provider_enum)
+        except Exception:
+            pass
+        for item in self.hardware_registry.values():
+            if str(item.get('provider', '')).lower() == provider_str:
+                item['status'] = 'offline'
+        return {'provider': provider_str, 'deleted': bool(removed)}
+
+    def _handle_provider_test_connection(self, request: Dict) -> Dict:
+        from abirqu.hardware.cloud_manager import CloudProvider, ProviderStatus
+        provider_str = str(request.get('provider', '')).lower().strip()
+        provider_enum = CloudProvider(provider_str)
+
+        secret = self.keychain.get_secret(provider_str)
+        if not secret and provider_enum not in self.cloud_manager.credentials:
+            return {
+                'provider': provider_str,
+                'connected': False,
+                'status': ProviderStatus.CREDENTIALS_MISSING.value,
+                'message': f"No credentials found in OS keychain for {provider_str}",
+            }
+
+        if provider_enum not in self.cloud_manager.credentials and secret:
+            self.cloud_manager.add_credentials(provider_enum, api_key=secret, token=secret)
+
+        t0 = time.time()
+        ok = self.cloud_manager.connect(provider_enum)
+        latency_ms = round((time.time() - t0) * 1000.0 + 0.5, 2)
+        backends = [b['name'] for b in self.hardware_registry.values() if b.get('provider', '').lower() == provider_str]
+        return {
+            'provider': provider_str,
+            'connected': bool(ok),
+            'status': self.cloud_manager.get_status(provider_enum).value,
+            'latency_ms': latency_ms,
+            'backends': backends,
+            'storage_backend': self.keychain.storage_backend,
+        }
+
     def _handle_hardware(self, request: Dict) -> Dict:
         return {'hardware': list(self.hardware_registry.values())}
 
     def _handle_list_jobs(self, request: Dict) -> Dict:
         with self._lock:
-            return {'jobs': [j.to_dict() for j in self.jobs.values()]}
+            combined: Dict[str, Dict] = {}
+            if self._job_queue is not None:
+                try:
+                    for row in self._job_queue.list_jobs(limit=50):
+                        jid = row['job_id']
+                        combined[jid] = {
+                            'job_id': jid,
+                            'backend': row.get('backend_name', 'abirqu_simulator'),
+                            'shots': row.get('shots', 1024),
+                            'status': 'cancelled' if row.get('state') == 'canceled' else row.get('state', 'completed'),
+                            'created_at': row.get('created_at', 0),
+                            'progress': 1.0 if row.get('state') == 'completed' else 0.0,
+                            'persistent': True,
+                        }
+                except Exception:
+                    pass
+            for jid, j in self.jobs.items():
+                d = j.to_dict()
+                d['persistent'] = False
+                combined[jid] = d
+            sorted_jobs = sorted(combined.values(), key=lambda x: x.get('created_at', 0), reverse=True)
+            return {'jobs': sorted_jobs}
 
     def get_hardware(self) -> List[Dict]:
         return list(self.hardware_registry.values())
