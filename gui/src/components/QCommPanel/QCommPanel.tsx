@@ -19,6 +19,7 @@ interface ProtocolParams {
   cvqkdModVar: number;
   diqkdRounds: number;
   satAltitude: number;
+  satElevation: number;
   satAtmLoss: number;
   repeaterHops: number;
   networkNodes: number;
@@ -53,7 +54,8 @@ const DEFAULT_PARAMS: ProtocolParams = {
   cvqkdLoss: 0.2,
   cvqkdModVar: 16,
   diqkdRounds: 512,
-  satAltitude: 550,
+  satAltitude: 500,
+  satElevation: 90,
   satAtmLoss: 0.3,
   repeaterHops: 3,
   networkNodes: 6,
@@ -160,7 +162,14 @@ function QBERBar({ value }: { value: number }) {
   );
 }
 
-function SecurityIndicator({ secure }: { secure: boolean }) {
+function SecurityIndicator({ secure, planningOnly }: { secure: boolean; planningOnly?: boolean }) {
+  const label = planningOnly
+    ? secure
+      ? 'PLANNING ESTIMATE (VIABLE)'
+      : 'OUT OF KEY-RATE BOUND'
+    : secure
+      ? 'SIMULATED: QBER OK'
+      : 'SIMULATED: INSECURE';
   return (
     <div className="flex items-center gap-1.5">
       <div
@@ -173,7 +182,7 @@ function SecurityIndicator({ secure }: { secure: boolean }) {
           secure ? 'text-[var(--accent-success)]' : 'text-[var(--accent-error)]'
         }`}
       >
-        {secure ? 'SECURE' : 'INSECURE'}
+        {label}
       </span>
     </div>
   );
@@ -240,14 +249,16 @@ export default function QCommPanel() {
       } else if (protocol === 'Satellite QKD') {
         const resp = await runSatelliteQKD({
           altitude_km: params.satAltitude,
+          elevation_deg: params.satElevation,
+          atmospheric_transmission: Math.max(0.01, 1 - params.satAtmLoss),
           detector_efficiency: 0.9,
         });
         const keyBytes = '';
         setResult({
           siftedKeyLength: resp.key_length,
-          qber: resp.channel_loss_db / 100,
+          qber: resp.qber,
           chshSValue: 0,
-          secure: resp.secure,
+          secure: resp.planning_estimate_viable,
           keyMaterial: keyBytes,
           timestamp: Date.now(),
           backendResult: resp,
@@ -396,9 +407,26 @@ export default function QCommPanel() {
               <input
                 type="number"
                 value={params.satAltitude}
-                onChange={(e) => updateParams({ satAltitude: parseInt(e.target.value) || 550 })}
+                onChange={(e) => updateParams({ satAltitude: parseInt(e.target.value) || 500 })}
                 className="w-20 text-[10px] text-right bg-[var(--bg-input)] border border-[var(--border)] rounded px-1.5 py-0.5 text-[var(--text-primary)] font-mono"
               />
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] text-[var(--text-secondary)]">Elevation angle (deg)</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={0}
+                  max={90}
+                  step={5}
+                  value={params.satElevation}
+                  onChange={(e) => updateParams({ satElevation: parseInt(e.target.value) })}
+                  className="w-16 h-1 accent-[var(--accent-primary)]"
+                />
+                <span className="text-[9px] text-[var(--text-secondary)] w-8 text-right font-mono">
+                  {params.satElevation}°
+                </span>
+              </div>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-[10px] text-[var(--text-secondary)]">Atmospheric loss</span>
@@ -470,6 +498,9 @@ export default function QCommPanel() {
 
   return (
     <div className="flex flex-col h-full p-2 gap-2 animate-fade-in">
+      <div className="text-[9px] text-amber-400 bg-amber-500/10 rounded px-2 py-1 border border-amber-500/20">
+        Planning &amp; Educational Simulator Only (PRNG-based) — Cannot produce secure keys; use standardized NIST PQC (FIPS 203/204/205) for operational link protection.
+      </div>
       {/* Protocol selector */}
       <div className="space-y-1.5">
         <span className="text-[9px] text-[var(--text-muted)] uppercase tracking-widest font-semibold px-1">
@@ -534,7 +565,7 @@ export default function QCommPanel() {
           <div className="p-2 bg-[var(--bg-panel)] rounded-lg border border-[var(--border)] space-y-2">
             {/* Security indicator */}
             <div className="flex items-center justify-between">
-              <SecurityIndicator secure={result.secure} />
+              <SecurityIndicator secure={result.secure} planningOnly={protocol === 'Satellite QKD'} />
               <span className="text-[9px] text-[var(--text-muted)] font-mono">
                 {new Date(result.timestamp).toLocaleTimeString()}
               </span>

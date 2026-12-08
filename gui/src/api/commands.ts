@@ -519,6 +519,8 @@ export async function runDIQKD(params: DIQKDParams): Promise<DIQKDResult> {
 // ─── Satellite QKD ────────────────────────────────────────────────────
 export interface SatelliteQKDParams {
   altitude_km?: number;
+  elevation_deg?: number;
+  atmospheric_transmission?: number;
   num_pulses?: number;
   detector_efficiency?: number;
 }
@@ -526,9 +528,13 @@ export interface SatelliteQKDResult {
   distance_km: number;
   channel_loss_db: number;
   detection_rate: number;
+  qber: number;
   key_rate: number;
   key_length: number;
-  secure: boolean;
+  within_key_rate_bound: boolean;
+  planning_estimate_viable: boolean;
+  planning_estimate_only: boolean;
+  simulation_only?: boolean;
 }
 export async function runSatelliteQKD(
   params: SatelliteQKDParams,

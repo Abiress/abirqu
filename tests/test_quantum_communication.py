@@ -50,6 +50,9 @@ class TestBB84:
         result = sim.simulate(num_bits=1024)
         assert result['distance_km'] == 50
         assert result['channel_transmission'] > 0
+        assert result['error_rate'] < 0.05
+        assert result['secure'] is True
+        assert result['final_key_length'] > 0
 
 
 # ==========================================
@@ -165,6 +168,58 @@ class TestSatelliteQKD:
             telescope_diameter_m=0.5,
         )
         assert link.altitude_km == 500
+        assert link.elevation_deg == 90.0
+
+    def test_satellite_zenith_pass_physics(self):
+        link = SatelliteLink(altitude_km=500.0, elevation_deg=90.0)
+        sat = SatelliteQKD(link=link, seed=42)
+        result = sat.simulate(num_pulses=1_000_000_000)
+        assert not hasattr(result, "secure")
+        assert result.simulation_only is True
+        assert result.unvalidated_against_mission is True
+        assert result.distance_km == pytest.approx(500.0, abs=1e-6)
+        assert result.channel_loss_db < 40.0
+        assert result.link_budget['free_space_loss_db'] == pytest.approx(20.0, abs=0.1)
+        assert result.link_budget['pointing_loss_db'] < 1.0
+        assert result.qber < 0.05
+        assert result.within_key_rate_bound is True
+        assert result.key_length > 0
+        assert result.planning_estimate_viable is True
+
+    def test_satellite_noisy_link_fails_key_rate_bound(self):
+        # High dark count rate swamps signal -> QBER exceeds 11% Shor-Preskill bound
+        sat_dark = SatelliteQKD(
+            link=SatelliteLink(altitude_km=500.0, elevation_deg=90.0),
+            dark_count_rate=1e-3,
+            seed=42,
+        )
+        res_dark = sat_dark.simulate(num_pulses=1_000_000_000)
+        assert res_dark.qber >= 0.11
+        assert res_dark.key_rate == 0.0
+        assert res_dark.key_length == 0
+        assert res_dark.within_key_rate_bound is False
+        assert res_dark.planning_estimate_viable is False
+
+        # High intrinsic optical QBER also collapses key rate to zero
+        sat_noisy = SatelliteQKD(
+            link=SatelliteLink(altitude_km=500.0, elevation_deg=90.0),
+            intrinsic_qber=0.15,
+            seed=42,
+        )
+        res_noisy = sat_noisy.simulate(num_pulses=1_000_000_000)
+        assert res_noisy.qber >= 0.11
+        assert res_noisy.key_length == 0
+        assert res_noisy.within_key_rate_bound is False
+        assert res_noisy.planning_estimate_viable is False
+
+    def test_satellite_elevation_slant_range(self):
+        ranges = [
+            SatelliteQKD(SatelliteLink(altitude_km=500.0, elevation_deg=deg))._compute_slant_range()
+            for deg in (0.0, 30.0, 60.0, 90.0)
+        ]
+        assert ranges[0] == pytest.approx(2573.13, abs=0.5)
+        assert ranges[3] == pytest.approx(500.0, abs=1e-6)
+        assert ranges[0] > ranges[1] > ranges[2] > ranges[3]
 
 
 # ==========================================

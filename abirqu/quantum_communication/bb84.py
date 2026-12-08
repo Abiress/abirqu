@@ -1,18 +1,20 @@
 """
-BB84 Quantum Key Distribution Protocol
+BB84 Quantum Key Distribution Protocol (Simulation / Educational Only)
 Copyright 2026 Abir Maheshwari
 
-The BB84 protocol (Bennett & Brassard, 1984) was the first QKD protocol.
-It uses 4 states in 2 conjugate bases (rectilinear and diagonal).
+NOTE: This module simulates BB84 using a classical pseudo-random number generator
+(NumPy PRNG). It is intended strictly for education, teaching, and protocol
+simulation — it CANNOT produce cryptographically secure keys for real-world use.
+For protecting operational systems, use standardized NIST post-quantum
+cryptography (FIPS 203/204/205).
 
-Protocol:
+The BB84 protocol (Bennett & Brassard, 1984) uses 4 states in 2 conjugate bases
+(rectilinear and diagonal):
 1. Alice prepares qubits in random states from { |0⟩, |1⟩, |+⟩, |−⟩ }
 2. Bob measures in random bases { Z, X }
 3. They publicly compare bases (not results)
 4. Keep only matching-basis results as key
-5. Estimate eavesdropping via error rate
-
-Security: Eavesdropping introduces ~25% error rate on intercepted bits.
+5. Estimate eavesdropping via error rate (~25% QBER under intercept-resend)
 """
 
 from dataclasses import dataclass
@@ -193,8 +195,9 @@ class BB84Simulator:
 
         # Error sources
         misalignment_errors = self.misalignment
-        dark_count_errors = self.dark_count_rate * 1e6  # Normalize
-        total_error_rate = misalignment_errors + dark_count_errors
+        signal_rate = channel_transmission * self.detector_efficiency
+        dark_count_errors = 0.5 * self.dark_count_rate / max(signal_rate + self.dark_count_rate, 1e-12)
+        total_error_rate = min(0.5, misalignment_errors + dark_count_errors)
 
         # Secure key generation
         if total_error_rate < 0.11:

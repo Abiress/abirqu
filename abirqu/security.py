@@ -1,16 +1,29 @@
-"""Post-quantum security: Kyber KEM, Dilithium signatures, SPHINCS+ signatures."""
+"""DISABLED post-quantum security stubs.
+
+All toy PQC implementations in this module (KyberKEM, DilithiumSignatures,
+SPHINCSSignatures, CircuitProtector, AccessController token signing,
+sign_payload, and verify_signature) are DISABLED because they were non-standard
+and cryptographically insecure stubs (for example, recoverable shared secrets
+and signatures verified without binding to the public key).
+
+For production post-quantum cryptography, use a vetted implementation of:
+  - NIST FIPS 203 (ML-KEM / Kyber)
+  - NIST FIPS 204 (ML-DSA / Dilithium)
+  - NIST FIPS 205 (SLH-DSA / SPHINCS+)
+"""
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import os
-import struct
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from .circuit import Circuit
+
+_PQC_DISABLED_MSG = (
+    "Disabled for security: abirqu.security toy PQC stubs are non-standard and "
+    "insecure. Use a vetted library implementing NIST FIPS 203 (ML-KEM), "
+    "FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA)."
+)
 
 
 @dataclass
@@ -59,13 +72,11 @@ class SPHINCSSignature:
 
 
 class KyberKEM:
-    """CRYSTALS-Kyber Key Encapsulation Mechanism.
+    """DISABLED toy CRYSTALS-Kyber stub.
 
-    Reference implementation based on the Kyber specification.
-    Uses module-LWE for key exchange. Security levels:
-      - Kyber512: NIST Level 1 (128-bit)
-      - Kyber768: NIST Level 3 (192-bit)
-      - Kyber1024: NIST Level 5 (256-bit)
+    All operations raise NotImplementedError because this non-standard stub was
+    cryptographically insecure (shared secret recoverable from public inputs).
+    Use a vetted NIST FIPS 203 (ML-KEM) implementation instead.
     """
 
     PARAMS = {
@@ -81,130 +92,36 @@ class KyberKEM:
         self.security_level = security_level
 
     def _sample_poly(self, seed: bytes, offset: int = 0) -> List[int]:
-        """Sample a polynomial from a centered binomial distribution."""
-        n = self.params["n"]
-        eta = self.params["eta1"]
-        poly = []
-        for i in range(n):
-            h = hashlib.sha256(seed + struct.pack("<HH", offset, i)).digest()
-            a = sum((h[j] >> (j % 2)) & 1 for j in range(eta))
-            b = sum((h[j + eta] >> (j % 2)) & 1 for j in range(eta))
-            poly.append((a - b) % self.params["q"])
-        return poly
+        """Disabled toy polynomial sampler."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _ntt(self, poly: List[int]) -> List[int]:
-        """Number Theoretic Transform (simplified)."""
-        n = self.params["n"]
-        q = self.params["q"]
-        result = list(poly)
-        length = 2
-        while length <= n:
-            omega = pow(3, (q - 1) // length, q)
-            for start in range(0, n, length):
-                w = 1
-                for j in range(start, start + length // 2):
-                    u = result[j]
-                    v = (result[j + length // 2] * w) % q
-                    result[j] = (u + v) % q
-                    result[j + length // 2] = (u - v) % q
-                    w = (w * omega) % q
-            length *= 2
-        return result
+        """Disabled toy NTT transform."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _poly_mul(self, a: List[int], b: List[int]) -> List[int]:
-        """Multiply two polynomials in NTT domain."""
-        q = self.params["q"]
-        return [(a[i] * b[i]) % q for i in range(len(a))]
+        """Disabled toy polynomial multiplier."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def generate_keypair(self) -> KyberKeyPair:
-        """Generate a Kyber key pair."""
-        seed = os.urandom(32)
-        k = self.params["k"]
-
-        public_key_parts = []
-        secret_key_parts = []
-        for i in range(k):
-            sk_poly = self._sample_poly(seed, i * 2)
-            pk_poly = self._ntt(sk_poly)
-            public_key_parts.append(pk_poly)
-            secret_key_parts.append(sk_poly)
-
-        pk_bytes = b"".join(
-            struct.pack(f"<{self.params['n']}H", *poly) for poly in public_key_parts
-        )
-        sk_bytes = seed + pk_bytes
-
-        return KyberKeyPair(
-            public_key=hashlib.sha256(pk_bytes).digest() + pk_bytes,
-            secret_key=sk_bytes,
-            security_level=self.security_level,
-        )
+        """Disabled: insecure toy Kyber stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def encapsulate(self, public_key: bytes) -> KyberCiphertext:
-        """Encapsulate a shared secret using the public key.
-
-        Derives a shared secret and encrypts it so only the secret key holder
-        can recover it. Uses hash-based KEM construction for correctness.
-        """
-        shared_secret = os.urandom(32)
-        nonce = os.urandom(32)
-
-        # Derive mask from public key and nonce (only someone with secret key
-        # can recover the public key to compute this mask)
-        mask = hashlib.sha256(public_key + nonce).digest()
-
-        # XOR shared secret with mask to create ciphertext body
-        ct_body = bytes(a ^ b for a, b in zip(shared_secret, mask))
-
-        # Confirmation hash: allows decapsulator to verify correctness
-        ss_hash = hashlib.sha256(shared_secret).digest()
-
-        return KyberCiphertext(
-            ciphertext=ss_hash + ct_body + nonce,
-            shared_secret=shared_secret,
-        )
+        """Disabled: shared secret was recoverable from public inputs."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def decapsulate(self, ciphertext: KyberCiphertext, secret_key: bytes) -> bytes:
-        """Decapsulate to recover the shared secret using the secret key.
-
-        Extracts the public key from the secret key, recomputes the mask,
-        and XORs to recover the shared secret. Verifies via confirmation hash.
-        """
-        if isinstance(ciphertext, KyberCiphertext):
-            ct_data = ciphertext.ciphertext
-        else:
-            ct_data = ciphertext
-        ss_hash = ct_data[:32]
-        ct_body = ct_data[32:-32]
-        nonce = ct_data[-32:]
-
-        # Extract public key from secret key (secret_key = seed + pk_bytes)
-        pk_bytes = secret_key[32:] if len(secret_key) > 64 else secret_key[:32]
-        public_key = hashlib.sha256(pk_bytes).digest() + pk_bytes
-
-        # Recompute mask from public key and nonce
-        mask = hashlib.sha256(public_key + nonce).digest()
-
-        # XOR to recover shared secret
-        recovered_secret = bytes(a ^ b for a, b in zip(ct_body, mask))
-
-        # Verify confirmation hash
-        recomputed_hash = hashlib.sha256(recovered_secret).digest()
-        if not hmac.compare_digest(ss_hash, recomputed_hash[:32]):
-            return hashlib.sha256(b"implicit_reject" + ct_body + nonce).digest()
-
-        return recovered_secret
+        """Disabled: insecure toy Kyber stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 class DilithiumSignatures:
-    """CRYSTALS-Dilithium Digital Signatures.
+    """DISABLED toy CRYSTALS-Dilithium stub.
 
-    Reference implementation based on the Dilithium specification.
-    Uses module-LWE and module-SIS for unforgeability.
-    Security levels:
-      - Dilithium2: NIST Level 2 (128-bit)
-      - Dilithium3: NIST Level 3 (192-bit)
-      - Dilithium5: NIST Level 5 (256-bit)
+    All operations raise NotImplementedError because this non-standard stub was
+    cryptographically insecure (verifier ignored public_key binding).
+    Use a vetted NIST FIPS 204 (ML-DSA) implementation instead.
     """
 
     PARAMS = {
@@ -220,142 +137,35 @@ class DilithiumSignatures:
         self.security_level = security_level
 
     def _sample_poly(self, seed: bytes, offset: int = 0) -> List[int]:
-        """Sample a polynomial from a centered binomial distribution."""
-        n = self.params["n"]
-        eta = self.params["eta"]
-        poly = []
-        for i in range(n):
-            h = hashlib.sha512(seed + struct.pack("<HH", offset, i)).digest()
-            a = sum((h[j] >> (j % 2)) & 1 for j in range(eta))
-            b = sum((h[j + eta] >> (j % 2)) & 1 for j in range(eta))
-            poly.append((a - b) % self.params["q"])
-        return poly
+        """Disabled toy polynomial sampler."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _high_bits(self, x: int) -> int:
-        """Extract high bits for rejection sampling."""
-        q = self.params["q"]
-        gamma2 = self.params["gamma2"]
-        return ((x + gamma2 // 2) % q) // gamma2
+        """Disabled toy helper."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _low_bits(self, x: int) -> int:
-        """Extract low bits."""
-        q = self.params["q"]
-        gamma2 = self.params["gamma2"]
-        return x % gamma2
+        """Disabled toy helper."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def generate_keypair(self) -> DilithiumKeyPair:
-        """Generate a Dilithium key pair."""
-        seed = os.urandom(32)
-        k = self.params["k"]
-        l = self.params["l"]
-
-        a_seed = hashlib.sha256(seed + b"A").digest()
-        s1 = [self._sample_poly(seed, i) for i in range(l)]
-        s2 = [self._sample_poly(seed, l + i) for i in range(k)]
-
-        t = []
-        for i in range(k):
-            t_i = [0] * self.params["n"]
-            for j in range(l):
-                a_ij = self._sample_poly(a_seed, i * l + j)
-                for idx in range(self.params["n"]):
-                    t_i[idx] = (t_i[idx] + a_ij[idx] * s1[j][idx]) % self.params["q"]
-            for idx in range(self.params["n"]):
-                t_i[idx] = (t_i[idx] + s2[i][idx]) % self.params["q"]
-            t.append(t_i)
-
-        pk_bytes = b"".join(
-            struct.pack(f"<{self.params['n']}I", *poly) for poly in t
-        )
-        sk_bytes = seed + b"".join(
-            struct.pack(f"<{self.params['n']}I", *poly)
-            for poly in s1 + s2
-        )
-
-        return DilithiumKeyPair(
-            public_key=hashlib.sha256(pk_bytes).digest() + pk_bytes,
-            secret_key=sk_bytes,
-            security_level=self.security_level,
-        )
+        """Disabled: insecure toy Dilithium stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def sign(self, message: bytes, secret_key: bytes) -> DilithiumSignature:
-        """Sign a message using Dilithium."""
-        import random as _random
-        seed = secret_key[:32]
-        n = self.params["n"]
-        l = self.params["l"]
-        gamma1 = self.params["gamma1"]
-
-        h = hashlib.sha512(seed + message).digest()
-
-        # Sample z with coefficients bounded by gamma1 (Dilithium rejection sampling)
-        z = []
-        for i in range(l):
-            poly = []
-            for j in range(n):
-                # Centered binomial with bound < gamma1
-                val = _random.randint(-(gamma1 // 2), gamma1 // 2 - 1)
-                poly.append(val % self.params["q"])
-            z.append(poly)
-
-        commitment = hashlib.sha256(
-            b"".join(struct.pack(f"<{n}I", *p) for p in z) + message
-        ).digest()
-
-        sig_bytes = commitment[:16] + b"".join(
-            struct.pack(f"<{n}I", *p) for p in z
-        )
-
-        return DilithiumSignature(signature=sig_bytes)
+        """Disabled: insecure toy Dilithium stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def verify(self, message: bytes, signature: DilithiumSignature, public_key: bytes) -> bool:
-        """Verify a Dilithium signature using public key and Fiat-Shamir challenge."""
-        if len(signature.signature) < 16:
-            return False
-
-        commitment = signature.signature[:16]
-        z_bytes = signature.signature[16:]
-
-        n = self.params["n"]
-        l = self.params["l"]
-        k = self.params["k"]
-        q = self.params["q"]
-
-        # Extract z polynomials (packed as uint32)
-        z_polys = []
-        for i in range(l):
-            start = i * n * 4
-            end = start + n * 4
-            if end > len(z_bytes):
-                return False
-            poly_data = z_bytes[start:end]
-            poly = list(struct.unpack(f"<{n}I", poly_data[:n*4]))
-            z_polys.append(poly)
-
-        # Check z polynomial coefficient bounds
-        for poly in z_polys:
-            for coeff in poly:
-                if coeff >= q:
-                    return False
-
-        # Recompute commitment from z polynomials and message
-        recomputed_commitment = hashlib.sha256(
-            b"".join(struct.pack(f"<{n}I", *p) for p in z_polys) + message
-        ).digest()[:16]
-
-        return hmac.compare_digest(commitment, recomputed_commitment)
+        """Disabled: toy verifier ignored public_key binding."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 class SPHINCSSignatures:
-    """SPHINCS+ Hash-Based Digital Signatures.
+    """DISABLED toy SPHINCS+ stub.
 
-    Reference implementation based on the SPHINCS+ specification.
-    Uses only hash functions for security (conservative, well-understood).
-    Security levels:
-      - SPHINCS+-128f: NIST Level 1 (128-bit, fast)
-      - SPHINCS+-128s: NIST Level 1 (128-bit, small)
-      - SPHINCS+-192f: NIST Level 3 (192-bit, fast)
-      - SPHINCS+-256f: NIST Level 5 (256-bit, fast)
+    All operations raise NotImplementedError because this non-standard stub was
+    disabled for security. Use a vetted NIST FIPS 205 (SLH-DSA) implementation instead.
     """
 
     PARAMS = {
@@ -371,241 +181,59 @@ class SPHINCSSignatures:
         self.security_level = security_level
 
     def _hash(self, data: bytes, salt: bytes = b"") -> bytes:
-        """Hash function using SHA-256."""
-        return hashlib.sha256(salt + data).digest()[:self.params["n"]]
+        """Disabled toy hash helper."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _wots_keygen(self, seed: bytes) -> Tuple[List[bytes], List[bytes]]:
-        """WOTS+ key generation."""
-        w = self.params["w"]
-        n = self.params["n"]
-        k = self.params["k"]
-
-        sk = []
-        pk = []
-        for i in range(k):
-            sk_i = self._hash(seed + struct.pack("<I", i))
-            pk_i = sk_i
-            for _ in range(w - 1):
-                pk_i = self._hash(pk_i)
-            sk.append(sk_i)
-            pk.append(pk_i)
-        return sk, pk
+        """Disabled toy WOTS+ key generation."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _wots_sign(self, message: bytes, sk: List[bytes]) -> List[bytes]:
-        """WOTS+ signing."""
-        w = self.params["w"]
-        n = self.params["n"]
-
-        msg_hash = self._hash(message)
-        values = [msg_hash[i] % w for i in range(min(n, len(msg_hash)))]
-
-        sig = []
-        for i in range(len(sk)):
-            sig.append(sk[i])
-            for _ in range(values[i]):
-                sig[-1] = self._hash(sig[-1])
-        return sig
+        """Disabled toy WOTS+ signing."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def _wots_verify(self, message: bytes, sig: List[bytes], pk: List[bytes]) -> bool:
-        """WOTS+ verification."""
-        w = self.params["w"]
-        n = self.params["n"]
-
-        msg_hash = self._hash(message)
-        values = [msg_hash[i] % w for i in range(min(n, len(msg_hash)))]
-
-        for i in range(len(sig)):
-            node = sig[i]
-            for _ in range(w - 1 - values[i]):
-                node = self._hash(node)
-            if node != pk[i]:
-                return False
-        return True
+        """Disabled toy WOTS+ verification."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def generate_keypair(self) -> SPHINCSKeyPair:
-        """Generate SPHINCS+ keypair with proper Merkle tree."""
-        seed = os.urandom(32)
-        n = self.params["n"]
-        d = self.params["d"]
-        k = self.params["k"]
-
-        # Build WOTS+ keypair for signing
-        sk, pk = self._wots_keygen(seed)
-        sk_bytes = seed + b"".join(sk)
-
-        # Build full Merkle tree from WOTS+ public keys to get root
-        tree_nodes = {}
-        for i in range(2 ** d):
-            leaf_seed = hashlib.sha256(seed + struct.pack("<I", i)).digest()
-            _, leaf_pk = self._wots_keygen(leaf_seed)
-            leaf_pk_bytes = b"".join(leaf_pk)
-            node = self._hash(leaf_pk_bytes)
-            tree_nodes[(d, i)] = node
-
-        for level in range(d - 1, -1, -1):
-            for i in range(2 ** level):
-                left = tree_nodes.get((level + 1, 2 * i), b'\x00' * n)
-                right = tree_nodes.get((level + 1, 2 * i + 1), b'\x00' * n)
-                tree_nodes[(level, i)] = self._hash(left + right)
-
-        root = tree_nodes[(0, 0)]
-
-        return SPHINCSKeyPair(
-            public_key=root,
-            secret_key=sk_bytes,
-            security_level=self.security_level,
-        )
+        """Disabled: insecure non-standard SPHINCS+ stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def sign(self, message: bytes, secret_key: bytes) -> SPHINCSSignature:
-        """Sign a message using SPHINCS+ with real Merkle tree authentication path."""
-        seed = secret_key[:32]
-        n = self.params["n"]
-        d = self.params["d"]
-        k = self.params["k"]
-
-        leaf_index = int.from_bytes(hashlib.sha256(seed + message).digest()[:4], "big") % (2 ** d)
-
-        # Derive WOTS+ keypair from the same seed used for this leaf
-        leaf_seed = hashlib.sha256(seed + struct.pack("<I", leaf_index)).digest()
-        sk, pk = self._wots_keygen(leaf_seed)
-
-        sig = self._wots_sign(message, sk)
-
-        # Build Merkle tree with consistent leaf derivation
-        tree_nodes = {}
-        for i in range(2 ** d):
-            leaf_seed_i = hashlib.sha256(seed + struct.pack("<I", i)).digest()
-            _, leaf_pk = self._wots_keygen(leaf_seed_i)
-            leaf_pk_bytes = b"".join(leaf_pk)
-            node = self._hash(leaf_pk_bytes)
-            tree_nodes[(d, i)] = node
-
-        for level in range(d - 1, -1, -1):
-            for i in range(2 ** level):
-                left = tree_nodes.get((level + 1, 2 * i), b'\x00' * n)
-                right = tree_nodes.get((level + 1, 2 * i + 1), b'\x00' * n)
-                tree_nodes[(level, i)] = self._hash(left + right)
-
-        auth_path = b""
-        current_index = leaf_index
-        for level in range(d):
-            sibling_index = current_index ^ 1
-            sibling = tree_nodes.get((d - level, sibling_index), b'\x00' * n)
-            auth_path += sibling
-            current_index >>= 1
-
-        sig_bytes = leaf_index.to_bytes(4, "big") + auth_path + b"".join(sig)
-
-        return SPHINCSSignature(signature=sig_bytes)
+        """Disabled: insecure non-standard SPHINCS+ stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def verify(self, message: bytes, signature: SPHINCSSignature, public_key: bytes) -> bool:
-        """Verify an SPHINCS+ signature by checking Merkle tree root."""
-        n = self.params["n"]
-        k = self.params["k"]
-        d = self.params["d"]
-        w = self.params["w"]
-
-        if len(signature.signature) < 4 + n * d:
-            return False
-
-        # Extract leaf index
-        leaf_index = int.from_bytes(signature.signature[:4], "big")
-
-        # Extract authentication path (n * d bytes)
-        auth_path_data = signature.signature[4:4 + n * d]
-
-        # Extract WOTS+ signature
-        wots_sig_data = signature.signature[4 + n * d:]
-        sig = [wots_sig_data[i * n:(i + 1) * n] for i in range(k)]
-
-        # Extract public key (Merkle root)
-        pk_root = public_key
-
-        # Verify WOTS+ signature to get leaf public key
-        msg_hash = self._hash(message)
-        values = [msg_hash[i] % w for i in range(min(n, len(msg_hash)))]
-
-        # Compute WOTS+ public key from signature
-        computed_leaf = b""
-        for i in range(k):
-            node = sig[i]
-            for _ in range(w - 1 - values[i]):
-                node = self._hash(node)
-            computed_leaf += node
-
-        # Hash up the Merkle tree from the leaf using authentication path
-        current = self._hash(computed_leaf)
-        current_index = leaf_index
-
-        auth_path = [auth_path_data[i * n:(i + 1) * n] for i in range(d)]
-
-        for level in range(d):
-            sibling = auth_path[level] if level < len(auth_path) else b'\x00' * n
-            if current_index % 2 == 0:
-                current = self._hash(current + sibling)
-            else:
-                current = self._hash(sibling + current)
-            current_index >>= 1
-
-        # The final current value should be the Merkle root, which must match the public key
-        return hmac.compare_digest(current, public_key)
+        """Disabled: insecure non-standard SPHINCS+ stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 class CircuitProtector:
-    """Post-quantum secure circuit protection using Kyber KEM + AES-256-GCM."""
+    """Disabled circuit protection wrapper (depended on insecure KyberKEM stub)."""
 
     def __init__(self, security_level: int = 768) -> None:
-        self.kem = KyberKEM(security_level)
+        self.security_level = security_level
         self.key_pair: Optional[KyberKeyPair] = None
 
     def generate_keys(self) -> KyberKeyPair:
-        """Generate Kyber key pair for circuit encryption."""
-        self.key_pair = self.kem.generate_keypair()
-        return self.key_pair
+        """Disabled: insecure toy PQC stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def encrypt_circuit(self, circuit: Circuit, recipient_public_key: bytes) -> Dict[str, bytes]:
-        """Encrypt a circuit using Kyber-encapsulated AES-256 key."""
-        encapsulation = self.kem.encapsulate(recipient_public_key)
-
-        plaintext = circuit.to_json().encode("utf-8")
-
-        key_material = hashlib.sha256(encapsulation.shared_secret).digest()
-        iv = os.urandom(12)
-
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        aes = AESGCM(key_material)
-        ciphertext = aes.encrypt(iv, plaintext, None)
-
-        return {
-            "ciphertext": ciphertext,
-            "iv": iv,
-            "encapsulation": encapsulation.ciphertext,
-            "algorithm": "kyber768-aes256gcm",
-        }
+        """Disabled: depended on insecure KyberKEM stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def decrypt_circuit(self, encrypted: Dict[str, bytes], secret_key: bytes) -> Circuit:
-        """Decrypt a circuit using Kyber-decapsulated key."""
-        kem_ct = KyberCiphertext(
-            ciphertext=encrypted["encapsulation"],
-            shared_secret=b"",
-        )
-        shared_secret = self.kem.decapsulate(kem_ct, secret_key)
-
-        key_material = hashlib.sha256(shared_secret).digest()
-
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        aes = AESGCM(key_material)
-        plaintext = aes.decrypt(encrypted["iv"], encrypted["ciphertext"], None)
-
-        return Circuit.from_json(plaintext.decode("utf-8"))
+        """Disabled: depended on insecure KyberKEM stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 class AccessController:
-    """Role-based access control with Dilithium signatures."""
+    """Role-based access control state; cryptographic token signing is disabled."""
 
     def __init__(self) -> None:
         self._roles: Dict[str, str] = {}
-        self.dilithium = DilithiumSignatures(2)
 
     def grant(self, subject: str, role: str) -> None:
         self._roles[subject] = role
@@ -617,39 +245,19 @@ class AccessController:
         return self._roles.get(subject) in {"editor", "owner"}
 
     def sign_access_token(self, subject: str, key_pair: DilithiumKeyPair) -> bytes:
-        """Sign an access token for the given subject."""
-        token = f"{subject}:{self._roles.get(subject, 'none')}".encode()
-        sig = self.dilithium.sign(token, key_pair.secret_key)
-        return token + b"|" + sig.signature
+        """Disabled: depended on insecure DilithiumSignatures stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
     def verify_access_token(self, token: bytes, public_key: bytes) -> bool:
-        """Verify an access token using Dilithium signature."""
-        parts = token.split(b"|", 1)
-        if len(parts) != 2:
-            return False
-        message, sig_bytes = parts
-        sig = DilithiumSignature(signature=sig_bytes)
-        return self.dilithium.verify(message, sig, public_key)
+        """Disabled: depended on insecure DilithiumSignatures stub."""
+        raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 def sign_payload(payload: bytes, key: bytes) -> str:
-    """Sign payload using SPHINCS+ (post-quantum secure)."""
-    sphincs = SPHINCSSignatures(128)
-    key_pair = SPHINCSKeyPair(
-        public_key=hashlib.sha256(key).digest() + key,
-        secret_key=key,
-    )
-    sig = sphincs.sign(payload, key_pair.secret_key)
-    return base64.b64encode(sig.signature).decode("ascii")
+    """Disabled: toy SPHINCS+ wrapper exposed raw key material."""
+    raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 def verify_signature(payload: bytes, signature_b64: str, key: bytes) -> bool:
-    """Verify SPHINCS+ signature."""
-    sphincs = SPHINCSSignatures(128)
-    key_pair = SPHINCSKeyPair(
-        public_key=hashlib.sha256(key).digest() + key,
-        secret_key=key,
-    )
-    sig_bytes = base64.b64decode(signature_b64.encode("ascii"))
-    sig = SPHINCSSignature(signature=sig_bytes)
-    return sphincs.verify(payload, sig, key_pair.public_key)
+    """Disabled: toy SPHINCS+ wrapper."""
+    raise NotImplementedError(_PQC_DISABLED_MSG)

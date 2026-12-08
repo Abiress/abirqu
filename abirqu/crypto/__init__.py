@@ -9,7 +9,7 @@ Key components:
    symmetric ciphers (AES) into reversible quantum circuits
 2. Modular Arithmetic: Optimized quantum adders, multipliers, and modular
    exponentiation for Shor's algorithm
-3. Lattice/PQC Simulation: Tools for analyzing post-quantum cryptography
+3. Lattice/PQC Simulation: Educational parameter-scale algebra simulator only (NOT cryptography)
 
 References:
     - Grover (1996): A fast quantum mechanical algorithm for database search
@@ -703,12 +703,18 @@ class ModularArithmetic:
 
 class LatticeSimulation:
     """
-    Lattice-based Post-Quantum Cryptography Simulation Framework.
+    Educational Lattice Algebra Simulator (NOT Cryptographically Secure).
 
-    Tools for analyzing the algebraic structure of NIST-approved PQC algorithms:
-    - ML-KEM (CRYSTALS-Kyber): Module-Lattice Key Encapsulation
-    - ML-DSA (CRYSTALS-Dilithium): Module-Lattice Digital Signatures
-    - SLH-DSA (SPHINCS+): Hash-based Signatures
+    Demonstrates the algebraic structure and parameter-scale complexity of
+    NIST PQC families:
+    - ML-KEM (FIPS 203)
+    - ML-DSA (FIPS 204)
+    - SLH-DSA (FIPS 205)
+
+    WARNING: Uses NumPy PRNG and simplified convolution for educational/modeling
+    purposes only. It MUST NOT be used as operational cryptography. For real PQC,
+    use a vetted library implementing FIPS 203, 204, and 205 tested against
+    official test vectors.
 
     Provides:
     - Lattice basis reduction analysis
@@ -717,9 +723,9 @@ class LatticeSimulation:
     - Vulnerability assessment for quantum attacks
 
     References:
-    - Alkim et al. (2020): CRYSTALS-Kyber specification
-    - Ducas et al. (2018): CRYSTALS-Dilithium specification
-    - Bernstein et al. (2017): SPHINCS+ specification
+    - NIST FIPS 203 / Alkim et al. (2020): ML-KEM / CRYSTALS-Kyber
+    - NIST FIPS 204 / Ducas et al. (2018): ML-DSA / CRYSTALS-Dilithium
+    - NIST FIPS 205 / Bernstein et al. (2017): SLH-DSA / SPHINCS+
     """
 
     # NIST PQC parameter sets
@@ -800,7 +806,7 @@ class LatticeSimulation:
         raise ValueError(f"Key generation not implemented for {self.algorithm}")
 
     def _kyber_keygen(self) -> Dict[str, np.ndarray]:
-        """Kyber key generation (simplified)."""
+        """Educational ring-LWE sampling demo (NOT cryptographic key generation)."""
         n = self.params["n"]
         k = self.params["k"]
         q = self.params["q"]
@@ -827,7 +833,7 @@ class LatticeSimulation:
         }
 
     def _dilithium_keygen(self) -> Dict[str, np.ndarray]:
-        """Dilithium key generation (simplified)."""
+        """Educational module-LWE sampling demo (NOT cryptographic key generation)."""
         n = self.params["n"]
         k = self.params["k"]
         l = self.params["l"]
@@ -950,8 +956,15 @@ class LatticeSimulation:
                 "feasible": quantum_forgery < 2 ** 128,
             }
 
+        assessment["educational_only"] = True
+        assessment["disclaimer"] = (
+            "Educational parameter-scale complexity estimator only; not a "
+            "cryptographic implementation."
+        )
         assessment["recommendation"] = (
-            "NIST-approved. Migrate to PQC by 2030 per NSA CNSA 2.0 timeline."
+            "For operational protection, use a vetted NIST FIPS 203 (ML-KEM), "
+            "FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA) library per NIST IR 8547 "
+            "and NSA CNSA 2.0."
         )
 
         return assessment

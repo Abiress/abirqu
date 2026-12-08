@@ -347,6 +347,7 @@ function CryptoTab() {
   const [groverSize, setGroverSize] = useState(256);
   const [pqcKey, setPqcKey] = useState('Kyber-768');
   const [running, setRunning] = useState(false);
+  const [pqcError, setPqcError] = useState<string | null>(null);
   const [result, setResult] = useState<{ factors?: string; searchResult?: string; verdict?: string } | null>(null);
 
   const handleShor = useCallback(async () => {
@@ -377,14 +378,14 @@ function CryptoTab() {
   }, [groverSize]);
 
   const handlePqc = useCallback(async () => {
-    setRunning(true); setResult(null);
+    setRunning(true); setResult(null); setPqcError(null);
     try {
       const resp = await api.runCrypto({ type: 'lattice', n_bits: 8 });
       const vuln = resp.vulnerability || {};
-      setResult({ verdict: `Security: ${resp.security_level || pqcKey} — ${vuln.quantum_vulnerable ? 'Vulnerable' : 'Resistant'}` });
-    } catch {
-      const sec: Record<string, string> = { 'Kyber-768': 'Strong — NIST Level 3', 'Kyber-1024': 'Very Strong — NIST Level 5' };
-      setResult({ verdict: `Security: 192-bit equivalent — ${sec[pqcKey] || 'Unknown'}` });
+      const rec = vuln.recommendation || 'Educational parameter complexity model only';
+      setResult({ verdict: `${resp.security_level || pqcKey} (Educational model) — ${rec}` });
+    } catch (e) {
+      setPqcError(String(e));
     } finally {
       setRunning(false);
     }
@@ -446,7 +447,10 @@ function CryptoTab() {
 
       {mode === 'pqc' && (
         <div className="space-y-2 animate-fade-in">
-          <SectionLabel>Post-Quantum Cryptography Assessment</SectionLabel>
+          <SectionLabel>PQC Parameter Complexity Estimator (Educational Only)</SectionLabel>
+          <div className="text-[9px] text-amber-400 bg-amber-500/10 rounded p-1.5 border border-amber-500/20">
+            Educational lattice model only — not cryptographic key generation or encryption.
+          </div>
           <div>
             <div className="text-[9px] text-[var(--text-muted)] mb-1">Algorithm & Key Size</div>
             <Select value={pqcKey} onChange={setPqcKey} options={['Kyber-512', 'Kyber-768', 'Kyber-1024', 'Dilithium-2', 'Dilithium-3', 'SPHINCS+-128f']} />
@@ -454,9 +458,14 @@ function CryptoTab() {
           <Btn onClick={handlePqc} color="#eab308" disabled={running}>
             {running ? <Spinner color="#eab308" /> : '▶ Assess'}
           </Btn>
+          {pqcError && (
+            <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+              {pqcError}
+            </div>
+          )}
           {result?.verdict && (
             <div className="space-y-2 animate-fade-in">
-              <ResultBox label="Security Verdict" value={result.verdict} color="#eab308" />
+              <ResultBox label="Complexity Assessment" value={result.verdict} color="#eab308" />
             </div>
           )}
         </div>

@@ -58,9 +58,10 @@ describe('AbirQu Studio - 14 Panels Baseline Suite', () => {
     expect(container).toBeDefined();
   });
 
-  it('Panel 8: Quantum Comm Panel mounts and displays protocol options', () => {
+  it('Panel 8: Quantum Comm Panel mounts and displays simulation disclaimer + protocols', () => {
     const { container } = render(<QCommPanel />);
     expect(container).toBeDefined();
+    expect(screen.getByText(/Planning & Educational Simulator Only/i)).toBeTruthy();
   });
 
   it('Panel 9: Domain Modules mounts and displays chemistry/OSINT/crypto', () => {
@@ -68,9 +69,10 @@ describe('AbirQu Studio - 14 Panels Baseline Suite', () => {
     expect(container).toBeDefined();
   });
 
-  it('Panel 10: Security Panel mounts and displays post-quantum crypto controls', () => {
+  it('Panel 10: Security Panel mounts and shows disabled toy PQC notice', () => {
     const { container } = render(<SecurityPanel />);
     expect(container).toBeDefined();
+    expect(screen.getByText(/Post-Quantum Key Generation \(Disabled\)/i)).toBeTruthy();
   });
 
   it('Panel 11: Plugins Marketplace mounts and renders search/listings', () => {

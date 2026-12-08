@@ -9,8 +9,11 @@ const ALGORITHMS = [
   { id: 'sphincs', name: 'SPHINCS+-128f', type: 'Signature', size: 17088 },
 ];
 
-// All PQC algorithms are backed by the SDK (abirqu.security: KyberKEM, DilithiumSignatures, SPHINCSSignatures).
-const REAL_BACKED_ALGOS = new Set(['kyber', 'dilithium', 'sphincs']);
+// Toy PQC implementations (KyberKEM, DilithiumSignatures, SPHINCSSignatures,
+// CircuitProtector) are intentionally disabled in abirqu.security because they were
+// non-standard and insecure stubs. Enable only after backing with a vetted NIST
+// FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA) library.
+const REAL_BACKED_ALGOS = new Set<string>();
 
 function matrixToHexPreview(matrix: number[][], maxBytes: number): string {
   const flat = matrix.flat();
@@ -18,12 +21,6 @@ function matrixToHexPreview(matrix: number[][], maxBytes: number): string {
     .slice(0, maxBytes)
     .map((v) => (((Math.abs(Math.round(v)) % 256) >>> 0).toString(16).padStart(2, '0')))
     .join('');
-}
-
-function generateHex(bytes: number): string {
-  return Array.from({ length: bytes }, () =>
-    Math.floor(Math.random() * 256).toString(16).padStart(2, '0')
-  ).join('');
 }
 
 function truncateHex(hex: string, maxLen: number = 48): string {
@@ -66,6 +63,7 @@ export default function SecurityPanel() {
 
   const [keygenError, setKeygenError] = useState<string | null>(null);
   const [qkdError, setQkdError] = useState<string | null>(null);
+  const [encError, setEncError] = useState<string | null>(null);
 
   const handleGenerateKeypair = useCallback(async () => {
     setGenerating(true);
@@ -76,7 +74,7 @@ export default function SecurityPanel() {
     if (!REAL_BACKED_ALGOS.has(algorithm)) {
       setGenerating(false);
       setKeygenError(
-        `${algo.name} keygen is not available in the SDK.`
+        `${algo.name} is disabled in this release: toy PQC stubs were removed for security. Use a vetted NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA) library.`
       );
       setKeypair(null);
       return;
@@ -101,15 +99,8 @@ export default function SecurityPanel() {
     setQkdRunning(true);
     setQkdError(null);
     try {
-      // NOTE: the SDK's BB84Simulator does not take an "eavesdropper" flag —
-      // we approximate Eve's presence by raising channel misalignment, which
-      // is the real error-contributing parameter the simulator exposes.
-      // KNOWN UPSTREAM BUG (found while wiring this panel): BB84Simulator
-      // computes `dark_count_errors = self.dark_count_rate * 1e6`, which with
-      // the default dark_count_rate=1e-6 evaluates to 1.0 and swamps the real
-      // signal, making `secure` false at essentially every distance. Filed
-      // as a bug against abirqu/quantum_communication/bb84.py — this panel
-      // reports whatever the SDK actually returns rather than hiding it.
+      // Simulation only: BB84Simulator uses NumPy PRNG for educational demonstration
+      // and cannot produce cryptographically secure keys.
       const result = await api.runQCommBB84({
         num_bits: qkdBits,
         misalignment: eavesdropper ? 0.15 : 0.01,
@@ -117,12 +108,12 @@ export default function SecurityPanel() {
       });
       const siftedBits = Math.floor(qkdBits * 0.5);
       setQkdResult({
-        siftedKey: `${result.final_key_length}-bit key (see console for raw job data)`,
+        siftedKey: `${result.final_key_length}-bit simulated key (PRNG demo only)`,
         qber: parseFloat((result.error_rate * 100).toFixed(2)),
         secure: result.secure,
         rawBits: qkdBits,
         detectedBits: eavesdropper ? Math.floor(siftedBits * 0.4) : 0,
-        keyMaterial: result.final_key_length > 0 ? `${result.final_key_length} bits derived` : '(none — channel not secure)',
+        keyMaterial: result.final_key_length > 0 ? `${result.final_key_length} simulated bits` : '(none — QBER above threshold)',
       });
     } catch (e) {
       setQkdError(String(e));
@@ -134,6 +125,7 @@ export default function SecurityPanel() {
   const handleEncryptCircuit = useCallback(async () => {
     setEncrypting(true);
     setDecryptResult(null);
+    setEncError(null);
     try {
       const gates = circuitInput.split('\n').filter(l => l.trim()).map(line => {
         const parts = line.trim().split(/\s+/);
@@ -151,16 +143,13 @@ export default function SecurityPanel() {
         keyId: resp.key_id,
         timestamp: new Date().toISOString(),
       });
-    } catch {
+    } catch (e) {
       setEncryptedOutput(null);
       setEncKey('');
       setEncNonce('');
       setEncDigest('');
-      setEncMetadata({
-        algorithm: 'AES-256-GCM + Kyber-768',
-        keyId: 'ak-' + generateHex(16),
-        timestamp: new Date().toISOString(),
-      });
+      setEncMetadata(null);
+      setEncError(String(e));
     } finally {
       setEncrypting(false);
     }
@@ -168,6 +157,7 @@ export default function SecurityPanel() {
 
   const handleDecrypt = useCallback(async () => {
     setDecryptResult(null);
+    setEncError(null);
     try {
       const resp = await runCircuitDecrypt({
         ciphertext: encryptedOutput || '',
@@ -180,8 +170,8 @@ export default function SecurityPanel() {
       } else {
         setDecryptResult(`Decryption failed: ${resp.error || 'integrity check failed'}`);
       }
-    } catch {
-      setDecryptResult(circuitInput);
+    } catch (e) {
+      setEncError(String(e));
     }
   }, [encryptedOutput, encNonce, encDigest, encKey, circuitInput]);
 
@@ -216,7 +206,10 @@ export default function SecurityPanel() {
         {activeTab === 'keygen' && (
           <div className="space-y-3 animate-fade-in">
             <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-              Post-Quantum Key Generation
+              Post-Quantum Key Generation (Disabled)
+            </div>
+            <div className="text-[10px] text-amber-400 bg-amber-500/10 rounded-lg p-2 border border-amber-500/20">
+              Disabled for security: toy Kyber/Dilithium/SPHINCS+ stubs were removed. Use a vetted library implementing NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA).
             </div>
 
             {/* Algorithm selector */}
@@ -315,7 +308,10 @@ export default function SecurityPanel() {
         {activeTab === 'qkd' && (
           <div className="space-y-3 animate-fade-in">
             <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-              Quantum Key Distribution
+              Quantum Key Distribution (Simulation Only)
+            </div>
+            <div className="text-[10px] text-amber-400 bg-amber-500/10 rounded-lg p-2 border border-amber-500/20">
+              Educational simulation only (classical PRNG). Cannot generate cryptographically secure keys; use standardized NIST PQC for link protection.
             </div>
 
             {/* Protocol */}
@@ -469,7 +465,10 @@ export default function SecurityPanel() {
         {activeTab === 'circuit' && (
           <div className="space-y-3 animate-fade-in">
             <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-              Circuit Encryption
+              Circuit Encryption (Disabled)
+            </div>
+            <div className="text-[10px] text-amber-400 bg-amber-500/10 rounded-lg p-2 border border-amber-500/20">
+              Disabled for security: relied on toy KyberKEM stub. Do not use for confidential circuits.
             </div>
 
             {/* Circuit input */}
@@ -486,7 +485,7 @@ export default function SecurityPanel() {
             {/* Encrypt button */}
             <button
               onClick={handleEncryptCircuit}
-              disabled={encrypting || !circuitInput.trim()}
+              disabled={true}
               className="w-full py-2 rounded-lg text-[11px] font-semibold bg-[var(--accent-primary)] text-white hover:shadow-lg hover:shadow-[var(--accent-primary)]/20 transition-all disabled:opacity-50"
             >
               {encrypting ? (
@@ -495,9 +494,14 @@ export default function SecurityPanel() {
                   Encrypting...
                 </span>
               ) : (
-                'Encrypt Circuit'
+                'Encrypt Circuit (Disabled)'
               )}
             </button>
+            {encError && (
+              <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+                {encError}
+              </div>
+            )}
 
             {/* Encrypted output */}
             {encryptedOutput && (

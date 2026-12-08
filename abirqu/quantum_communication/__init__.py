@@ -1,9 +1,14 @@
 """
-AbirQu Quantum Communication Module
+AbirQu Quantum Communication Module (Simulation & Planning Only)
 Copyright 2026 Abir Maheshwari
 
-Quantum Key Distribution (QKD) protocols and quantum networking
-for India's 1,000-km and 2,000-km QKD networks.
+Educational and planning simulators for Quantum Key Distribution (QKD) protocols
+and quantum networking architectures.
+
+WARNING: All protocol implementations use classical PRNGs for simulation and
+education only; they cannot generate cryptographically secure keys. For
+operational link protection, use standardized NIST PQC (FIPS 203/204/205) per
+NSA QKD guidance.
 
 Protocols:
 - BB84: First QKD protocol (prepare-and-measure)

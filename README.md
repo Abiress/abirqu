@@ -43,7 +43,7 @@
 - **6 simulation engines** — GPU (CuPy), Clifford (stabilizer tableau), MPS (tensor network), TTN (tree tensor network), Monte Carlo (quantum jumps), NumPy (portable fallback)
 - **Full transpiler pipeline** — ML-enhanced with RL qubit routing + GNN layout, target-aware decomposition for 10 backends, SABRE routing, ASAP scheduling
 - **Quantum error correction** — Surface/Color/Stabilizer codes, 6 decoders (MWPM, Union-Find, Belief Propagation, GPU-accelerated), magic state distillation, fault-tolerant compiler
-- **7 QKD protocols** — BB84, E91, CV-QKD, DI-QKD, satellite QKD, repeater chains, quantum networks
+- **7 QKD & networking simulators (educational)** — BB84, E91, CV-QKD, DI-QKD, satellite QKD planning simulator, repeater chains, quantum networks (PRNG simulation only; not cryptographic key generation)
 - **NMR quantum computer** — pulse-level ensemble QC on real molecule registers (chloroform, trichloroethylene, crotonic acid) with J-coupling gate physics, T2 decoherence, and device layout export
 - **6 domain modules** — Chemistry (VQE, Jordan-Wigner/Bravyi-Kitaev), OSINT (graph→Ising optimization), Cryptanalysis (Shor/Grover), Space (HHL solver), Q-PINN (quantum PDE solvers), Agentic orchestration
 - **AI/ML integration** — MCP protocol for AI agents, LLM copilot (template-matching NL→circuit), PyTorch/JAX/TensorFlow quantum layers
@@ -92,11 +92,11 @@
 |--------|-------------|------------------|
 | **Quantum Chemistry** | Molecular Hamiltonian mapping | Jordan-Wigner, Bravyi-Kitaev, Parity mappers, PySCF hooks, Matchgate tomography |
 | **OSINT & Intelligence** | Graph optimization problems | 6 graph problems to Ising/QUBO (Max-Cut, MIS, MVC, Coloring, Community, Anomaly), QAOA circuits |
-| **Cryptanalysis & PQC** | Quantum algorithms for cryptography | Shor factoring, Grover oracles, Kyber/Dilithium parameter generation |
+| **Cryptanalysis (Educational)** | Quantum algorithm templates & modeling | Shor circuit template (classical factoring fallback), Grover oracle synthesis, educational lattice complexity model (not cryptography) |
 | **Space & Aerospace** | Quantum linear system solvers | HHL algorithm, 2D CFD diffusion solver, structural stress solver |
 | **Q-PINN** | Quantum PDE solvers | Parameterized quantum circuits for diffusion and Navier-Stokes equations |
 | **Agentic Orchestration** | Task scheduling and execution | Agent task orchestrator, batch execution, multi-GPU simulation |
-| **Quantum Communication** | 7 QKD/networking protocols | BB84, E91, CV-QKD, DI-QKD, satellite, repeaters, network |
+| **Quantum Communication** | 7 QKD/networking simulators (educational) | PRNG-based simulations of BB84, E91, CV-QKD, DI-QKD, satellite link budgets, repeaters, networks |
 | **Fault-Tolerant QEC** | Error correction codes | Surface/Color/Stabilizer codes, 6 decoders (MWPM + Union-Find), magic state distillation |
 | **Quantum IDE** | Full desktop IDE | 14 panels, circuit editor, code editors, Bloch sphere, export reports |
 | **Hardware Control** | Calibration and characterization | T1/T2, RB, tomography, SPAM, noise-aware compiler |
@@ -245,17 +245,19 @@ Real, reproducible measurements on `server_headless.py` + vectorized `NumPySimul
 
 **Magic State Distillation:** 15-to-1 T-state and 20-to-4 H-state distillers
 
-### Quantum Communication (7 Protocols)
+### Quantum Communication Simulators (7 Models, Educational Only)
+
+Classical PRNG-based teaching and link-budget planning models (cannot produce operational cryptographic keys; for link protection use standardized NIST PQC per NSA guidance):
 
 | Protocol | Type | Key Feature |
 |---------|------|-------------|
-| **BB84** | QKD | First quantum key distribution |
-| **E91** | QKD | CHSH inequality S = 2sqrt(2) violation |
-| **CV-QKD** | QKD | Gaussian modulation, continuous variables |
-| **DI-QKD** | QKD | Device-independent, no trust in hardware |
-| **Satellite QKD** | QKD | Free-space loss model, atmospheric effects |
-| **Repeater Chains** | Networking | DEJMPS purification, entanglement swapping |
-| **Quantum Network** | Networking | Star/ring/mesh topologies, routing |
+| **BB84** | QKD Simulator | Prepare-and-measure simulation with PRNG |
+| **E91** | QKD Simulator | CHSH inequality S = 2sqrt(2) simulation |
+| **CV-QKD** | QKD Simulator | Gaussian modulation, continuous-variable model |
+| **DI-QKD** | QKD Simulator | Device-independent Bell-test model |
+| **Satellite QKD** | Link Simulator | Spherical-Earth slant range + optical aperture diffraction model |
+| **Repeater Chains** | Networking | DEJMPS purification, entanglement swapping model |
+| **Quantum Network** | Networking | Star/ring/mesh topology & routing simulation |
 
 ### Novel Contributions (Research Algorithms)
 
@@ -277,7 +279,7 @@ Real, reproducible measurements on `server_headless.py` + vectorized `NumPySimul
 | **Dynamical Decoupling** | XY4, XY8, CPMG, UDD pulse sequences for idle-period protection |
 | **Transpiler** | Target-aware decomposition, CouplingMap, RoutingPass, SchedulingPass, FidelityEstimator |
 | **Quantum OS** | Scheduler (FIFO/priority/SJF/fair-share), JobQueue (SQLite), ResourceManager, VirtualQPU, CostEstimator |
-| **Post-Quantum Security** | Kyber-768 KEM, Dilithium-2, SPHINCS+-128f, BB84 QKD, circuit encryption |
+| **Security (PQC Disabled)** | Toy Kyber/Dilithium/SPHINCS+ stubs in `abirqu.security` are disabled (`NotImplementedError`); PRNG BB84 simulator is educational only |
 | **DAG Circuit** | Compile-once + O(k) parameter rebind, parameter-shift gradients |
 | **Quantum Optimizers** | COBYLA, SPSA, Adam, Gradient Descent, Nelder-Mead, VQE/QAOA loops |
 | **Pulse Translation** | Gate-to-pulse mapping, crosstalk-aware scheduling, DRAG optimization |
@@ -333,7 +335,7 @@ Full-featured quantum IDE built with **Tauri 2.x** (Rust + React + TypeScript). 
 | 7 | **QEC Lab** | Code picker (Shor/Steane/Surface/Color/LDPC), encode/decode, syndrome display, magic state distillation |
 | 8 | **Quantum Comm** | BB84/E91/CV-QKD/DI-QKD protocols, CHSH S-value, network topology visual |
 | 9 | **Domain Modules** | Chemistry (VQE), OSINT (graph optimization), Crypto (Shor/Grover), Space (HHL), QPINN, Agentic |
-| 10 | **Security** | Kyber/Dilithium/SPHINCS+ keygen, QKD key exchange, circuit encryption |
+| 10 | **Security** | Disabled toy PQC notice, BB84 PRNG simulation demo |
 | 11 | **Plugins** | Marketplace with install/uninstall, search, detail view, config fields |
 | 12 | **Ask Quantum** | 6-step NL2Q pipeline: intent, formalize, synthesize, plan, execute, answer |
 | 13 | **Settings** | General, Simulation, Hardware, Appearance, About tabs |
@@ -597,7 +599,7 @@ Test Files:
 | **v0.6.0** | 2026-06 | **Q-Comm** — 7 protocols: BB84, E91, CV-QKD, DI-QKD, satellite, repeaters, network, 30 tests |
 | **v0.4.0** | 2026-06 | **Novel** — Noise-Adaptive Compiler, SPAE, Circuit Cutting, Hybrid MPS-Clifford Simulator |
 | **v0.3.0** | 2026-06 | QuantumRun primitives, QNN, 6 domain modules, Unitary Synthesis, Adaptive Error Mitigation |
-| **v0.2.0** | 2026-05 | Quantum OS, Post-Quantum Security, 3 simulation backends, circuit library |
+| **v0.2.0** | 2026-05 | Quantum OS, experimental security stubs (disabled in v1.2.5), 3 simulation backends, circuit library |
 | **v0.1.0** | 2026-04 | Initial release — Rust simulator, 12 backends, 8 language bindings |
 
 ---
@@ -681,9 +683,9 @@ rbac.assign_role("user@example.com", "operator")
 - **Full transpiler pipeline** — ML-enhanced (RL routing + GNN layout), target-aware decomposition, SWAP routing, fidelity estimation
 - **Noise mitigation** — ZNE, readout mitigation, M3, PEC, adaptive error mitigation, dynamical decoupling
 - **QEC** — Surface/Color/Stabilizer codes, 6 decoders (MWPM + Union-Find), magic state distillation
-- **7 QKD protocols** — BB84, E91, CV-QKD, DI-QKD, satellite, repeaters, network
+- **7 QKD simulators (educational)** — BB84, E91, CV-QKD, DI-QKD, satellite link planner, repeaters, network
 - **6 domain modules** — Chemistry, OSINT, Crypto, Space, QPINN, Agentic
-- **Post-quantum security** — Kyber-768/1024 KEM, Dilithium-2/3/5 signatures, SPHINCS+-128f/256f signatures
+- **Security status** — Toy PQC stubs disabled (`NotImplementedError`); use a vetted NIST FIPS 203/204/205 library for production PQC
 - **AI integration** — MCP protocol, LLM copilot, PyTorch/JAX/TensorFlow layers
 - **Full desktop IDE** — 14 panels, circuit editor, code editors, Bloch sphere, export reports
 - **8 language bindings** — Python, JavaScript, Go, Java, .NET, Swift, Kotlin, WebAssembly
@@ -710,7 +712,8 @@ rbac.assign_role("user@example.com", "operator")
 |------|--------|-------|
 | **Shor's algorithm** | Hybrid | Circuit template built, but factoring is done classically. Full quantum modular exponentiation is planned for v1.3.0 |
 | **Copilot** | Template-matching | Uses keyword matching, not an actual LLM. Handles common patterns but not arbitrary natural language |
-| **Security module** | Classical crypto | Uses HMAC-SHA256 stream cipher. Kyber/Dilithium/SPHINCS+ are parameter generators only, not full implementations |
+| **Security & AbirGuard (PQC)** | Disabled | Toy Kyber/Dilithium/SPHINCS+ and circuit encryption/obfuscation stubs in `abirqu.security` and `abirqu.cloud.abir_guard` disabled (`NotImplementedError`). Use a vetted NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA) library |
+| **QKD & Satellite QKD** | Planning Simulator Only | Classical PRNG-based educational and link-budget planning models (unvalidated against empirical mission data); cannot produce cryptographic keys (NSA advises NIST PQC for link protection) |
 | **TTN Simulator** | Fixed in v1.2.2 | Was broken due to missing import. Now works for circuits up to 200+ qubits |
 | **Multi-GPU simulation** | Partial | Intra-GPU gates work. Inter-GPU 2-qubit gates return 0.0 (no communication layer) |
 | **HHL Solver** | Simplified | Classical reconstruction correct, but quantum circuit uses approximate state prep and limited eigenvalues |

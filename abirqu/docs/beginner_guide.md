@@ -213,7 +213,7 @@ Be clear about limitations:
 |--------|----------------------|
 | NumPy simulator | IBM Qiskit, Google Cirq |
 | Educational chemistry | PySCF, OpenFermion |
-| Simplified PQC | liboqs, pqcrypto |
+| Disabled PQC stubs | liboqs, pqcrypto (FIPS 203/204/205) |
 | Toy-scale QEC | Qiskit Qiskit Experiments |
 | Learning tool | Production quantum platform |
 

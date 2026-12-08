@@ -55,6 +55,10 @@ AbirQu and AbirQu Studio provide an integrated quantum development environment a
 - **Mitigation**:
   - The NL2Q assistant is strictly **off by default**, requires explicit user opt-in and a session-only user API key, never executes generated circuits automatically, and labels all outputs `"AI-generated, verify"`.
 
+### 2.8 Post-Quantum Cryptography & QKD Scope
+- **Disabled toy PQC stubs (`abirqu/security.py` and `abirqu/cloud/abir_guard.py`)**: All non-standard PQC and BQC stubs (`KyberKEM`, `DilithiumSignatures`, `SPHINCSSignatures`, `CircuitProtector`, `AccessController` token signing, `sign_payload`, `verify_signature`, `Kyber768`, `Dilithium2`, `Sphincs128f`, `BlindQuantumComputing`, and `AbirGuard` key/signing/obfuscation/firmware methods) are intentionally disabled (`NotImplementedError`) because they lacked real security (e.g., shared secrets recoverable from public data and signatures verified without private-key proof). For production cryptography, integrate a vetted NIST **FIPS 203 (ML-KEM)**, **FIPS 204 (ML-DSA)**, and **FIPS 205 (SLH-DSA)** implementation tested against official NIST test vectors.
+- **QKD & Satellite QKD (`abirqu/quantum_communication/`)**: Classical PRNG-based educational and optical link-budget planning simulators only (unvalidated against empirical satellite mission telemetry). `SatelliteQKD` models QBER, dark counts, and the asymptotic Shor-Preskill key-rate bound for planning viability only; it does not assert cryptographic security, and operational link protection should use standardized NIST PQC per NSA guidance.
+
 ---
 
 ## 3. Dependency Audit Posture (v1.2.5)

@@ -303,50 +303,17 @@ def handle_qcomm_bb84(params: Dict[str, Any]) -> Dict[str, Any]:
 
 def handle_pqc_keygen(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    params:
-      scheme: "kyber" | "dilithium" | "sphincs"
-      security_level: int (optional, depends on scheme)
+    Disabled for security: toy PQC stubs in ``abirqu.security`` are disabled.
     """
-    from abirqu.security import DilithiumSignatures, KyberKEM, SPHINCSSignatures
+    from abirqu.security import _PQC_DISABLED_MSG
 
-    scheme = params.get("scheme", "kyber").lower()
-
-    if scheme == "dilithium":
-        security_level = params.get("security_level", 2)
-        dilithium = DilithiumSignatures(security_level)
-        keypair = dilithium.generate_keypair()
-        return _to_jsonable({
-            "scheme": f"dilithium{security_level}",
-            "public_key_preview": list(keypair.public_key[:32]),
-            "secret_key_shape": [len(keypair.secret_key)],
-            "public_key_size": len(keypair.public_key),
-        })
-    elif scheme == "sphincs":
-        security_level = params.get("security_level", 128)
-        sphincs = SPHINCSSignatures(security_level)
-        keypair = sphincs.generate_keypair()
-        return _to_jsonable({
-            "scheme": f"sphincs+-{security_level}f",
-            "public_key_preview": list(keypair.public_key[:32]),
-            "secret_key_shape": [len(keypair.secret_key)],
-            "public_key_size": len(keypair.public_key),
-        })
-    else:
-        security_level = params.get("security_level", 768)
-        kem = KyberKEM(security_level)
-        keypair = kem.generate_keypair()
-        return _to_jsonable({
-            "scheme": f"kyber{security_level}",
-            "public_key_preview": list(keypair.public_key[:32]),
-            "secret_key_shape": [len(keypair.secret_key)],
-            "public_key_size": len(keypair.public_key),
-        })
+    raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 def handle_pqc_assess(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Runs the SDK's built-in quantum-vulnerability assessment for the
-    default lattice parameter set (Kyber768-class).
+    Runs the SDK's educational parameter-scale quantum-vulnerability estimator
+    for the default lattice parameter set (Kyber768-class). NOT cryptographic software.
     """
     from abirqu.crypto import LatticeSimulation
 
@@ -485,23 +452,43 @@ def handle_qcomm_diqkd(params: Dict[str, Any]) -> Dict[str, Any]:
 
 def handle_qcomm_satellite(params: Dict[str, Any]) -> Dict[str, Any]:
     """
+    Planning & educational satellite QKD link-budget simulator (PRNG only;
+    not for operational cryptographic link protection).
+
     params:
       altitude_km: float (default 500)
+      elevation_deg: float (default 90.0)
       num_pulses: float (default 1e6)
       detector_efficiency: float (default 0.9)
+      atmospheric_transmission: float (default 0.3)
     """
     from abirqu.quantum_communication.satellite import SatelliteLink, SatelliteQKD
 
-    link = SatelliteLink(altitude_km=float(params.get("altitude_km", 500)))
-    sim = SatelliteQKD(link=link, detector_efficiency=float(params.get("detector_efficiency", 0.9)))
+    link = SatelliteLink(
+        altitude_km=float(params.get("altitude_km", 500)),
+        elevation_deg=float(params.get("elevation_deg", 90.0)),
+        atmospheric_transmission=float(params.get("atmospheric_transmission", 0.3)),
+    )
+    sim = SatelliteQKD(
+        link=link,
+        detector_efficiency=float(params.get("detector_efficiency", 0.9)),
+        dark_count_rate=float(params.get("dark_count_rate", 1e-6)),
+        intrinsic_qber=float(params.get("intrinsic_qber", 0.015)),
+    )
     result = sim.simulate(num_pulses=float(params.get("num_pulses", 1e6)))
     return _to_jsonable({
         "distance_km": result.distance_km,
         "channel_loss_db": result.channel_loss_db,
         "detection_rate": result.detection_rate,
+        "qber": result.qber,
         "key_rate": result.key_rate,
         "key_length": result.key_length,
-        "secure": result.secure,
+        "within_key_rate_bound": result.within_key_rate_bound,
+        "planning_estimate_viable": result.planning_estimate_viable,
+        "planning_estimate_only": True,
+        "link_budget": result.link_budget,
+        "simulation_only": True,
+        "notice": "Planning and educational simulator only (unvalidated against mission data; use NIST PQC for link protection).",
     })
 
 
@@ -566,78 +553,22 @@ def handle_qcomm_network(params: Dict[str, Any]) -> Dict[str, Any]:
 
 def handle_circuit_encrypt(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    params:
-      circuit_data: dict with num_qubits and gates
-
-    Generates a Kyber-768 key pair, encrypts the circuit with
-    Kyber-encapsulated AES-256-GCM, and returns the full roundtrip
-    material so ``handle_circuit_decrypt`` can restore the circuit.
+    Disabled for security: circuit encryption depended on the disabled
+    toy KyberKEM stub in ``abirqu.security``.
     """
-    from abirqu.circuit import Circuit
-    from abirqu.security import CircuitProtector
+    from abirqu.security import _PQC_DISABLED_MSG
 
-    circuit_data = params.get("circuit_data", {})
-    num_qubits = circuit_data.get("num_qubits", 2)
-    gates = circuit_data.get("gates", [])
-
-    circ = Circuit(num_qubits)
-    for gate in gates:
-        if isinstance(gate, dict):
-            name = str(gate.get("name", "")).strip().upper()
-            if not name:
-                continue
-            params = gate.get("params") or []
-            try:
-                circ.add_gate(name, gate.get("qubits", []), params if params else None)
-            except (ValueError, TypeError, KeyError):
-                continue  # skip unconvertible gate entries
-
-    protector = CircuitProtector()
-    key_pair = protector.generate_keys()
-    encrypted = protector.encrypt_circuit(circ, key_pair.public_key)
-
-    return _to_jsonable({
-        "ciphertext": encrypted["ciphertext"].hex(),
-        "nonce": encrypted["iv"].hex(),
-        "digest": encrypted["encapsulation"].hex(),
-        "algorithm": encrypted["algorithm"],
-        "key_id": "ak-" + np.random.bytes(16).hex(),
-        "key": key_pair.secret_key.hex(),
-    })
+    raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 def handle_circuit_decrypt(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    params (all returned by ``handle_circuit_encrypt``):
-      ciphertext: hex    — AES-256-GCM encrypted circuit payload
-      nonce: hex         — AES-GCM initialisation vector
-      digest: hex        — Kyber encapsulation ciphertext
-      key: hex           — Kyber secret key for decapsulation
+    Disabled for security: circuit decryption depended on the disabled
+    toy KyberKEM stub in ``abirqu.security``.
     """
-    from abirqu.security import CircuitProtector
+    from abirqu.security import _PQC_DISABLED_MSG
 
-    key_hex = params.get("key", "")
-    if not key_hex:
-        return {"status": "error", "error": "No decryption key provided"}
-
-    try:
-        protector = CircuitProtector()
-
-        encrypted = {
-            "ciphertext": bytes.fromhex(params.get("ciphertext", "")),
-            "iv": bytes.fromhex(params.get("nonce", "")),
-            "encapsulation": bytes.fromhex(params.get("digest", "")),
-        }
-        decrypted = protector.decrypt_circuit(
-            encrypted, secret_key=bytes.fromhex(key_hex)
-        )
-        return _to_jsonable({
-            "success": True,
-            "num_qubits": decrypted.num_qubits,
-            "num_gates": len(decrypted.gates),
-        })
-    except Exception as e:
-        return _to_jsonable({"success": False, "error": str(e)})
+    raise NotImplementedError(_PQC_DISABLED_MSG)
 
 
 # ─────────────────────────────────────────────────────────────────────────
