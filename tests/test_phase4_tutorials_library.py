@@ -69,38 +69,73 @@ def test_tutorials_discovery_execution_and_answer_check():
 
 
 def test_tutorials_included_in_built_wheel_and_loadable_from_installed_prefix(tmp_path):
-    """Build wheel and verify all 200+ tutorials are packaged and discovered from an installed prefix."""
+    """Build wheel, install with `pip install --target <sp>`, and verify discovery outside the repo."""
+    import os
     import subprocess
     import sys
-    import zipfile
     from pathlib import Path
     import pytest
-    from abirqu.gui.tutorials_runner import TutorialsManager
 
+    import shutil
     pytest.importorskip("setuptools")
     pytest.importorskip("wheel")
+    from setuptools import build_meta
 
     wheel_dir = tmp_path / "wheels"
     wheel_dir.mkdir()
-    res = subprocess.run(
-        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", str(wheel_dir), "."],
+    try:
+        wheel_name = build_meta.build_wheel(str(wheel_dir))
+    finally:
+        shutil.rmtree("build", ignore_errors=True)
+    wheel_path = wheel_dir / wheel_name
+    assert wheel_path.is_file()
+
+    # Exact desktop-bundle layout: pip install --no-deps --target <site-packages> wheel.whl
+    site_packages = tmp_path / "bundle_site_packages"
+    inst = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--quiet",
+            "--no-cache-dir",
+            "--no-deps",
+            "--no-build-isolation",
+            "--target",
+            str(site_packages),
+            str(wheel_path),
+        ],
         capture_output=True,
         text=True,
     )
-    assert res.returncode == 0, f"pip wheel failed:\n{res.stdout}\n{res.stderr}"
-    wheels = list(wheel_dir.glob("abirqu-*.whl"))
-    assert len(wheels) == 1
+    assert inst.returncode == 0, f"pip install --target failed:\n{inst.stdout}\n{inst.stderr}"
 
-    extract_dir = tmp_path / "installed_prefix"
-    with zipfile.ZipFile(wheels[0]) as zf:
-        md_members = [m for m in zf.namelist() if m.endswith(".md") and "tutorials/" in m and not m.endswith("INDEX.md")]
-        assert len(md_members) >= 200, f"Wheel missing tutorial files (found {len(md_members)})"
-        # Extract data/share/abirqu/tutorials into temp prefix and point TutorialsManager at it
-        target_tuts = extract_dir / "share" / "abirqu" / "tutorials"
-        target_tuts.mkdir(parents=True)
-        for m in md_members:
-            dest = target_tuts / Path(m).name
-            dest.write_bytes(zf.read(m))
+    expected_dir = site_packages / "share" / "abirqu" / "tutorials"
+    assert expected_dir.is_dir(), f"Expected tutorials in {expected_dir}"
 
-    tm_installed = TutorialsManager(tutorials_dir=extract_dir / "share" / "abirqu" / "tutorials")
-    assert len(tm_installed.list_tutorials()) >= 200
+    # Run from an isolated empty directory with PYTHONPATH=<site_packages> (no repo fallback)
+    probe_dir = tmp_path / "empty_cwd"
+    probe_dir.mkdir()
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(site_packages)
+    check = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import pathlib\n"
+                "from abirqu.gui.tutorials_runner import TutorialsManager\n"
+                "tm = TutorialsManager()\n"
+                "items = tm.list_tutorials()\n"
+                "print(len(items), pathlib.Path(tm.tutorials_dir))\n"
+                "assert len(items) >= 200\n"
+            ),
+        ],
+        cwd=str(probe_dir),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert check.returncode == 0, f"Installed TutorialsManager failed:\n{check.stdout}\n{check.stderr}"
+    assert str(expected_dir) in check.stdout

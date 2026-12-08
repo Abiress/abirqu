@@ -545,7 +545,6 @@ class QuantumServer:
         )
         with self._lock:
             self.jobs[job_id] = job
-        self._persist_job(job)
 
         thread = threading.Thread(target=self._execute_job, args=(job,), daemon=True)
         thread.start()
@@ -562,6 +561,7 @@ class QuantumServer:
 
     def _execute_job(self, job: QuantumJob):
         try:
+            self._persist_job(job)
             if job.status == JobStatus.CANCELLED:
                 self._persist_job(job)
                 return
@@ -1499,9 +1499,10 @@ class QuantumServer:
             gates = [{'name': 'X', 'qubits': [0]}]
             for k in range(n - 1):
                 theta = 2.0 * math.acos(1.0 / math.sqrt(n - k))
-                gates.append({'name': 'RY', 'qubits': [k + 1], 'params': [round(theta / 2.0, 6)]})
+                gates.append({'name': 'RY', 'qubits': [k + 1], 'params': [theta / 2.0]})
                 gates.append({'name': 'CNOT', 'qubits': [k, k + 1]})
-                gates.append({'name': 'RY', 'qubits': [k + 1], 'params': [round(-theta / 2.0, 6)]})
+                gates.append({'name': 'RY', 'qubits': [k + 1], 'params': [-theta / 2.0]})
+                gates.append({'name': 'CNOT', 'qubits': [k, k + 1]})
                 gates.append({'name': 'CNOT', 'qubits': [k + 1, k]})
             gen = {'num_qubits': n, 'gates': gates}
             summary = f"{n}-qubit W-state superposition circuit matched from offline template."
@@ -1513,11 +1514,13 @@ class QuantumServer:
                     {'name': 'CNOT', 'qubits': [1, 2]},
                     {'name': 'CNOT', 'qubits': [0, 1]},
                     {'name': 'H', 'qubits': [0]},
+                    {'name': 'CNOT', 'qubits': [1, 2]},
+                    {'name': 'CZ', 'qubits': [0, 2]},
                     {'name': 'MEASURE', 'qubits': [0]},
                     {'name': 'MEASURE', 'qubits': [1]},
                 ],
             }
-            summary = "3-qubit Quantum Teleportation protocol circuit matched from offline template."
+            summary = "3-qubit Quantum Teleportation protocol circuit (with receiver X/Z corrections) matched from offline template."
         elif 'ghz' in q:
             n = requested_n or 3
             gen = build_parameterized_gates('ghz_state', {'num_qubits': n})

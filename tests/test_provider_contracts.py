@@ -30,29 +30,64 @@ ALL_PROVIDERS = [
 
 @pytest.mark.parametrize("provider", ALL_PROVIDERS)
 def test_provider_credential_and_connection_contract(provider, monkeypatch):
-    """Every provider contacts its endpoint (or reports not_verified); garbage tokens never pass."""
+    """Documented probe providers verify auth against official URLs and reject invalid tokens;
+    undocumented providers return not_verified WITHOUT sending credentials over the network.
+    """
     import requests
     cm = CloudManager()
-    cm.add_credentials(provider, api_key="garbage")
+    cm.add_credentials(provider, api_key="garbage", token="garbage", project_id="crn:v1:bluemix:public:quantum-computing:us-east:a/test::")
     assert provider in cm.credentials
 
-    # Simulate rejected auth from remote provider endpoint
-    class _Fake401:
-        status_code = 401
-    monkeypatch.setattr(requests, "get", lambda *a, **k: _Fake401())
-    assert cm.connect(provider) is False
-    assert cm.get_status(provider) in (ProviderStatus.AUTH_FAILED, ProviderStatus.NOT_VERIFIED)
+    documented_rest = {
+        CloudProvider.IBM_QUANTUM,
+        CloudProvider.IONQ,
+        CloudProvider.RIGETTI,
+        CloudProvider.PASQAL,
+    }
+    sent_calls = []
 
-    # Simulate verified HTTP 200 where probe URL exists
-    class _Fake200:
-        status_code = 200
-    monkeypatch.setattr(requests, "get", lambda *a, **k: _Fake200())
-    if provider in (CloudProvider.AWS_BRAKET, CloudProvider.AZURE_QUANTUM, CloudProvider.GOOGLE_QUANTUM):
-        assert cm.connect(provider) is False
-        assert cm.get_status(provider) == ProviderStatus.NOT_VERIFIED
+    def _fake_401(url, *a, **kw):
+        sent_calls.append(("GET", url, kw.get("headers", {})))
+        class _R:
+            status_code = 401
+        return _R()
+
+    def _fake_post_400(url, *a, **kw):
+        sent_calls.append(("POST", url, kw.get("data", {})))
+        class _R:
+            status_code = 400
+        return _R()
+
+    monkeypatch.setattr(requests, "get", _fake_401)
+    monkeypatch.setattr(requests, "post", _fake_post_400)
+
+    assert cm.connect(provider) is False
+    if provider in documented_rest:
+        assert cm.get_status(provider) == ProviderStatus.AUTH_FAILED
+        assert len(sent_calls) == 1
+        url_called = sent_calls[0][1]
+        assert "quantum-computing.ibm.com" not in url_called  # Classic sunset host removed
     else:
+        assert cm.get_status(provider) == ProviderStatus.NOT_VERIFIED
+        assert len(sent_calls) == 0, f"Undocumented provider {provider.value} must NEVER send tokens!"
+
+    # Simulate verified HTTP 200 for documented providers
+    class _FakeIAM200:
+        status_code = 200
+        def json(self):
+            return {"access_token": "iam_tok_ok"}
+
+    class _FakeGet200:
+        status_code = 200
+
+    monkeypatch.setattr(requests, "post", lambda *a, **k: _FakeIAM200())
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _FakeGet200())
+    if provider in documented_rest:
         assert cm.connect(provider) is True
         assert cm.get_status(provider) == ProviderStatus.CONNECTED
+    else:
+        assert cm.connect(provider) is False
+        assert cm.get_status(provider) == ProviderStatus.NOT_VERIFIED
 
 
 @pytest.mark.parametrize("provider", ALL_PROVIDERS)

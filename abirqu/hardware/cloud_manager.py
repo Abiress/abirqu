@@ -39,34 +39,20 @@ class ProviderStatus(Enum):
     CREDENTIALS_MISSING = "credentials_missing"
 
 
+# Only providers with a verified, documented single-token REST probe endpoint
+# are listed here. All other providers return Status=NOT_VERIFIED without sending tokens.
 _PROVIDER_PROBE_URLS: Dict[CloudProvider, tuple] = {
-    CloudProvider.IBM_QUANTUM: (
-        "https://api.quantum-computing.ibm.com/api/version",
-        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
-    ),
     CloudProvider.IONQ: (
         "https://api.ionq.co/v0.3/backends",
         lambda c: {"Authorization": f"apiKey {c.api_key or c.token or ''}"},
     ),
     CloudProvider.RIGETTI: (
-        "https://api.qcs.rigetti.com/v1/quantumProcessors",
+        "https://api.qcs.rigetti.com/v1/reservations",
         lambda c: {"Authorization": f"Bearer {c.token or c.api_key or ''}"},
     ),
-    CloudProvider.QUANTINUUM: (
-        "https://qapi.quantinuum.com/v1/machine/?config=True",
-        lambda c: {"Authorization": c.api_key or c.token or ""},
-    ),
     CloudProvider.PASQAL: (
-        "https://api.pasqal.com/core-fast/api/v1/devices",
-        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
-    ),
-    CloudProvider.OQC: (
-        "https://api.oqc.app/qpu",
-        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
-    ),
-    CloudProvider.QUERA: (
-        "https://api.quera.com/v1/status",
-        lambda c: {"Authorization": f"Bearer {c.api_key or c.token or ''}"},
+        "https://apis.pasqal.cloud/core-fast/api/v1/devices",
+        lambda c: {"Authorization": f"Bearer {c.token or c.api_key or ''}"},
     ),
 }
 
@@ -260,12 +246,127 @@ class CloudManager:
             )
 
         creds = self.credentials[provider]
-        probe = _PROVIDER_PROBE_URLS.get(provider)
         conn = self.connections.get(provider, ProviderConnection(provider=provider))
+
+        # IBM Quantum Cloud: exchange API key for IAM bearer token on iam.cloud.ibm.com,
+        # then query quantum.cloud.ibm.com/api/v1/backends when Service-CRN is supplied.
+        if provider == CloudProvider.IBM_QUANTUM:
+            api_key = creds.api_key or creds.token or ""
+            crn = creds.project_id or creds.extra.get("crn") or creds.extra.get("service_crn") or ""
+            try:
+                import requests
+                iam_resp = requests.post(
+                    "https://iam.cloud.ibm.com/identity/token",
+                    headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                    data={
+                        "grant_type": "urn:ibm:params:oauth:grant-type:apikey",
+                        "apikey": api_key,
+                    },
+                    timeout=timeout,
+                )
+                iam_code = int(getattr(iam_resp, "status_code", 0))
+                if iam_code in (400, 401, 403):
+                    conn.status = ProviderStatus.AUTH_FAILED
+                    conn.error_message = f"Authentication rejected by IBM Cloud IAM (HTTP {iam_code})"
+                    self.connections[provider] = conn
+                    return {
+                        "provider": provider.value,
+                        "connected": False,
+                        "verified": False,
+                        "status": ProviderStatus.AUTH_FAILED,
+                        "message": conn.error_message,
+                        "http_status": iam_code,
+                    }
+                if not (200 <= iam_code < 300):
+                    conn.status = ProviderStatus.NOT_VERIFIED
+                    conn.error_message = f"Not verified — IBM Cloud IAM returned HTTP {iam_code}"
+                    self.connections[provider] = conn
+                    return {
+                        "provider": provider.value,
+                        "connected": False,
+                        "verified": False,
+                        "status": ProviderStatus.NOT_VERIFIED,
+                        "message": conn.error_message,
+                        "http_status": iam_code,
+                    }
+                access_token = (iam_resp.json() or {}).get("access_token", "")
+                if not access_token:
+                    conn.status = ProviderStatus.NOT_VERIFIED
+                    conn.error_message = "Not verified — IBM Cloud IAM response lacked access_token"
+                    self.connections[provider] = conn
+                    return {
+                        "provider": provider.value,
+                        "connected": False,
+                        "verified": False,
+                        "status": ProviderStatus.NOT_VERIFIED,
+                        "message": conn.error_message,
+                        "http_status": iam_code,
+                    }
+                headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
+                if crn:
+                    headers["Service-CRN"] = crn
+                q_resp = requests.get(
+                    "https://quantum.cloud.ibm.com/api/v1/backends",
+                    headers=headers,
+                    timeout=timeout,
+                )
+                q_code = int(getattr(q_resp, "status_code", 0))
+                if 200 <= q_code < 300:
+                    conn.status = ProviderStatus.CONNECTED
+                    conn.last_connected = time.time()
+                    conn.error_message = None
+                    self.connections[provider] = conn
+                    self._emit("connected", {"provider": provider.value})
+                    return {
+                        "provider": provider.value,
+                        "connected": True,
+                        "verified": True,
+                        "status": ProviderStatus.CONNECTED,
+                        "message": f"Verified IBM Cloud Quantum connection (HTTP {q_code})",
+                        "http_status": q_code,
+                    }
+                if q_code in (401, 403):
+                    conn.status = ProviderStatus.AUTH_FAILED
+                    conn.error_message = f"Authentication/CRN rejected by quantum.cloud.ibm.com (HTTP {q_code})"
+                    self.connections[provider] = conn
+                    return {
+                        "provider": provider.value,
+                        "connected": False,
+                        "verified": False,
+                        "status": ProviderStatus.AUTH_FAILED,
+                        "message": conn.error_message,
+                        "http_status": q_code,
+                    }
+                # HTTP 400 when Service-CRN is omitted on valid IAM token vs other status
+                conn.status = ProviderStatus.NOT_VERIFIED
+                conn.error_message = f"Not verified — quantum.cloud.ibm.com returned HTTP {q_code}"
+                self.connections[provider] = conn
+                return {
+                    "provider": provider.value,
+                    "connected": False,
+                    "verified": False,
+                    "status": ProviderStatus.NOT_VERIFIED,
+                    "message": conn.error_message,
+                    "http_status": q_code,
+                }
+            except Exception as exc:
+                conn.status = ProviderStatus.NOT_VERIFIED
+                conn.error_message = f"Not verified — IBM Cloud network check failed: {exc}"
+                self.connections[provider] = conn
+                return {
+                    "provider": provider.value,
+                    "connected": False,
+                    "verified": False,
+                    "status": ProviderStatus.NOT_VERIFIED,
+                    "message": conn.error_message,
+                    "http_status": None,
+                }
+
+        probe = _PROVIDER_PROBE_URLS.get(provider)
 
         if probe is None:
             conn.status = ProviderStatus.NOT_VERIFIED
-            conn.error_message = f"Not verified — no live HTTP probe configured for {provider.value}"
+            conn.error_message = f"Not verified — no documented single-token probe endpoint for {provider.value} (token not sent)"
             self.connections[provider] = conn
             return {
                 'provider': provider.value,

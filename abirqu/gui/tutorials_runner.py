@@ -17,13 +17,18 @@ from typing import Any, Dict, List, Optional
 
 
 def _default_tutorials_dir() -> Path:
+    pkg_parent = Path(__file__).resolve().parent.parent.parent
     candidates = [
-        Path(__file__).resolve().parent.parent.parent / "tutorials",
+        pkg_parent / "tutorials",
+        pkg_parent / "share" / "abirqu" / "tutorials",
         Path(__file__).resolve().parent.parent / "_tutorials",
         Path(sys.prefix) / "share" / "abirqu" / "tutorials",
         Path(sysconfig.get_path("data")) / "share" / "abirqu" / "tutorials",
         Path(sys.executable).resolve().parent.parent / "share" / "abirqu" / "tutorials",
     ]
+    for entry in sys.path:
+        if entry:
+            candidates.append(Path(entry) / "share" / "abirqu" / "tutorials")
     for cand in candidates:
         if cand.is_dir() and any(cand.glob("*.md")):
             return cand
