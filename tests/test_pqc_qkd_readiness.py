@@ -1,6 +1,9 @@
 """Tests for release-readiness fixes: disabled toy PQC stubs, QKD/satellite physics, and docs."""
 
 from pathlib import Path
+import importlib.util
+import sys
+import types
 
 import pytest
 
@@ -83,7 +86,7 @@ def test_toy_pqc_primitives_disabled():
         verify_signature(b"payload", "c2ln", b"key")
 
 
-def test_abir_guard_pqc_primitives_disabled():
+def test_abir_guard_pqc_primitives_disabled(monkeypatch):
     """All insecure toy PQC and stubbed BQC/firmware APIs in abirqu.cloud.abir_guard must raise NotImplementedError."""
     k = Kyber768()
     with pytest.raises(NotImplementedError):
@@ -136,6 +139,30 @@ def test_abir_guard_pqc_primitives_disabled():
 
     qkd_sim = guard.simulate_qkd(num_bits=128)
     assert qkd_sim["simulation_only"] is True
+
+    phases_dir = Path(__file__).resolve().parent.parent / "abirqu" / "phases"
+    phase29_path = phases_dir / "phase29.py"
+    if phase29_path.exists():
+        phases_pkg = types.ModuleType("abirqu.phases")
+        phases_pkg.__path__ = [str(phases_dir)]
+        monkeypatch.setitem(sys.modules, "abirqu.phases", phases_pkg)
+        spec = importlib.util.spec_from_file_location("abirqu.phases.phase29", phase29_path)
+        assert spec is not None and spec.loader is not None
+        phase29 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(phase29)
+
+        suite = phase29.PostQuantumSecuritySuite()
+        with pytest.raises(NotImplementedError):
+            suite.blind_compute({}, {})
+        with pytest.raises(NotImplementedError):
+            suite.key_exchange()
+        assert suite.qkd(bits=64)["simulation_only"] is True
+
+        env = phase29.SignedExecutionEnvelope()
+        with pytest.raises(NotImplementedError):
+            env.sign(b"payload")
+        with pytest.raises(NotImplementedError):
+            env.verify(b"payload", "sig")
 
 
 def test_gui_pqc_handlers_disabled():

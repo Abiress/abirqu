@@ -215,14 +215,18 @@ jobs:
     - name: Test Java binding
       run: |
         export LD_LIBRARY_PATH=$PWD/target/release:$LD_LIBRARY_PATH
-        curl -sL -o /tmp/jna.jar https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar
+        curl -fsSL --retry 3 --retry-all-errors -o /tmp/jna.jar https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar \
+          || curl -fsSL --retry 3 -o /tmp/jna.jar https://github.com/java-native-access/jna/releases/download/5.14.0/jna-5.14.0.jar
         javac -cp "/tmp/jna.jar" -d /tmp/jb java/src/main/java/com/abirqu/*.java java/TestAbirQu.java
         java -cp "/tmp/jb:/tmp/jna.jar" -Djna.library.path=$PWD/target/release TestAbirQu
 
     - name: Test Kotlin binding
       run: |
         export LD_LIBRARY_PATH=$PWD/target/release:$LD_LIBRARY_PATH
-        curl -sL -o /tmp/jna.jar https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar
+        if [ ! -s /tmp/jna.jar ]; then
+          curl -fsSL --retry 3 --retry-all-errors -o /tmp/jna.jar https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar \
+            || curl -fsSL --retry 3 -o /tmp/jna.jar https://github.com/java-native-access/jna/releases/download/5.14.0/jna-5.14.0.jar
+        fi
         kotlinc -cp "/tmp/jna.jar" -d /tmp/ktc /tmp/KtCheck.kt kotlin/src/main/kotlin/com/abirqu/*.kt 2>/dev/null || true
         # Run a quick runtime check
         cat > /tmp/KtCheck.kt <<'EOF'

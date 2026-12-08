@@ -1,14 +1,12 @@
 """
-Secure Quantum Circuit — AbirQu
-==================================
-Demonstrates circuit security features:
+Access Control Example — AbirQu
+================================
+Demonstrates role-based permissions (`AccessController`).
 
-  1. Circuit encryption (XOR-stream cipher)
-  2. HMAC-based circuit signing and verification
-  3. Access control with role-based permissions
-  4. Tamper detection
-
-These primitives protect circuit IP when distributing to remote backends.
+Note: The legacy toy PQC circuit encryption (`CircuitProtector`) and payload
+signing (`sign_payload`/`verify_signature`) demos in `abirqu.security` are
+disabled (`NotImplementedError`) because they were non-standard insecure stubs.
+Use a vetted NIST FIPS 203/204/205 library for cryptographic operations.
 """
 import os
 from abirqu import Circuit, NumPySimulator
@@ -137,11 +135,10 @@ def demo_access_control() -> None:
 # ─────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print("AbirQu — Secure Quantum Circuits")
-    print("==================================")
+    print("AbirQu — Role-Based Access Control Demo")
+    print("=======================================")
+    print("(Legacy toy CircuitProtector / sign_payload demos are disabled for security.)")
 
-    demo_encryption()
-    demo_signing()
     demo_access_control()
 
-    print("\nDone! Security features protect circuit IP for production deployment.")
+    print("\nDone!")
