@@ -558,9 +558,14 @@ export default function QCommPanel() {
       {/* Results */}
       {result && (
         <div className="space-y-2 animate-fade-in">
-          <span className="text-[9px] text-[var(--text-muted)] uppercase tracking-widest font-semibold px-1">
-            Results
-          </span>
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[9px] text-[var(--text-muted)] uppercase tracking-widest font-semibold">
+              Results
+            </span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold uppercase">
+              {protocol === 'Satellite QKD' ? 'Simulation · Planning Estimate' : 'PRNG Simulation Only'}
+            </span>
+          </div>
 
           <div className="p-2 bg-[var(--bg-panel)] rounded-lg border border-[var(--border)] space-y-2">
             {/* Security indicator */}

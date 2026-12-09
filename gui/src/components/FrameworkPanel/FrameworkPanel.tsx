@@ -7,11 +7,11 @@ import { api } from '../../api/commands';
 type Framework = 'abirqu' | 'qiskit' | 'cirq' | 'oqtopus' | 'dwave';
 
 const FRAMEWORK_INFO: Record<Framework, { name: string; icon: string; color: string; desc: string }> = {
-  abirqu: { name: 'AbirQu', icon: 'Q', color: '#8b5cf6', desc: 'Native simulator' },
-  qiskit: { name: 'Qiskit', icon: 'Q', color: '#6929c4', desc: 'IBM Aer simulator' },
-  cirq: { name: 'Cirq', icon: 'C', color: '#4285f4', desc: 'Google simulator' },
-  oqtopus: { name: 'OQTOPUS', icon: 'O', color: '#00a651', desc: 'OQTOPUS cloud' },
-  dwave: { name: 'D-Wave', icon: 'D', color: '#0085ff', desc: 'Quantum annealing' },
+  abirqu: { name: 'AbirQu', icon: 'Q', color: '#8b5cf6', desc: 'Native local simulator' },
+  qiskit: { name: 'Qiskit', icon: 'Q', color: '#6929c4', desc: 'Aer / fallback local simulation' },
+  cirq: { name: 'Cirq', icon: 'C', color: '#4285f4', desc: 'Cirq / fallback local simulation' },
+  oqtopus: { name: 'OQTOPUS', icon: 'O', color: '#00a651', desc: 'OQTOPUS / fallback simulation' },
+  dwave: { name: 'D-Wave', icon: 'D', color: '#0085ff', desc: 'Simulated annealing (local simulation)' },
 };
 
 export default function FrameworkPanel() {
@@ -177,8 +177,13 @@ export default function FrameworkPanel() {
             </div>
           ) : counts ? (
             <>
-              <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-                {fw.name} Results · {total} shots
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
+                  {fw.name} Results · {total} shots
+                </div>
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold uppercase tracking-wide">
+                  Simulation ({lastResult?.backend || lastResult?.data?.backend || 'local simulator'})
+                </span>
               </div>
               {Object.entries(counts as Record<string, number>)
                 .sort(([, a], [, b]) => b - a)

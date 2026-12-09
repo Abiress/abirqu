@@ -373,10 +373,15 @@ export default function MeasurementResults({ compact = false }: Props) {
       <div className="flex-1 overflow-auto p-3 space-y-4">
         {/* Histogram */}
         <div>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-              Distribution {hasExact ? '(Sampled vs Exact)' : ''}
-            </span>
+          <div className="flex items-center justify-between mb-2 gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
+                Distribution {hasExact ? '(Sampled vs Exact)' : ''}
+              </span>
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold uppercase">
+                Simulation ({data.backend || activeJob?.backend || 'local'})
+              </span>
+            </div>
             <span className="text-[10px] text-[var(--text-muted)]">{total} shots</span>
           </div>
           <div className="space-y-1.5">

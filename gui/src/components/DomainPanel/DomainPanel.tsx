@@ -172,27 +172,22 @@ function ChemistryTab() {
   const [mapper, setMapper] = useState('Jordan-Wigner');
   const [ansatz, setAnsatz] = useState('UCCSD');
   const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ energy: number; convergence: number[] } | null>(null);
 
   const handleRun = useCallback(async () => {
     setRunning(true);
     setResult(null);
+    setError(null);
     try {
       const resp = await api.runChemistry({
         molecule,
         mapper: mapper.toLowerCase().replace(/-/g, '_'),
         shots: 1024,
       });
-      setResult({ energy: resp.estimated_energy || -1.137, convergence: resp.energy_history || [] });
-    } catch {
-      const energies: number[] = [];
-      let e = molecule === 'H2' ? -1.137 : molecule === 'LiH' ? -7.882 : molecule === 'H2O' ? -75.024 : molecule === 'NH3' ? -56.225 : -40.518;
-      for (let i = 0; i < 20; i++) {
-        const progress = i / 19;
-        energies.push(e + (1.5 - e) * Math.exp(-3 * progress) + Math.random() * 0.05);
-      }
-      energies[energies.length - 1] = e;
-      setResult({ energy: e, convergence: energies });
+      setResult({ energy: resp.estimated_energy ?? 0, convergence: resp.energy_history || [] });
+    } catch (e) {
+      setError(`Chemistry simulation failed: ${String(e)}`);
     } finally {
       setRunning(false);
     }
@@ -220,9 +215,16 @@ function ChemistryTab() {
         {running ? <Spinner color="#22c55e" /> : '▶ Run VQE'}
       </Btn>
 
+      {error && (
+        <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+          {error}
+        </div>
+      )}
+
       {result && (
         <div className="space-y-2 animate-fade-in">
-          <ResultBox label="Ground State Energy" value={`${result.energy.toFixed(6)} Hartree`} color="#22c55e" />
+          <div className="text-[9px] text-amber-400 font-medium">Simulation · VQE Estimator</div>
+          <ResultBox label="Ground State Energy (Simulation)" value={`${result.energy.toFixed(6)} Hartree`} color="#22c55e" />
           <div className="p-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border)]">
             <div className="text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Energy Convergence</div>
             <MiniLineChart data={result.convergence} color="#22c55e" height={56} />
@@ -333,6 +335,7 @@ function OsintTab() {
 
       {result && (
         <div className="space-y-2 animate-fade-in">
+          <div className="text-[9px] text-amber-400 font-medium">Simulation · QAOA</div>
           <ResultBox label={`${problem} Cut Value`} value={String(result.cutValue)} color="#3b82f6" />
           <ResultBox label="Partition" value={result.partition} color="#f97316" />
         </div>
@@ -351,27 +354,26 @@ function CryptoTab() {
   const [result, setResult] = useState<{ factors?: string; searchResult?: string; verdict?: string } | null>(null);
 
   const handleShor = useCallback(async () => {
-    setRunning(true); setResult(null);
+    setRunning(true); setResult(null); setPqcError(null);
     try {
       const resp = await api.runShor({ n: shorN, a: 2 });
       const factors = resp.factors?.join(' × ') || `${shorN}`;
       setResult({ factors });
-    } catch {
-      const known: Record<number, string> = { 15: '3 × 5', 21: '3 × 7', 35: '5 × 7', 77: '7 × 11', 91: '7 × 13' };
-      setResult({ factors: known[shorN] || `${shorN}` });
+    } catch (e) {
+      setPqcError(`Shor simulation failed: ${String(e)}`);
     } finally {
       setRunning(false);
     }
   }, [shorN]);
 
   const handleGrover = useCallback(async () => {
-    setRunning(true); setResult(null);
+    setRunning(true); setResult(null); setPqcError(null);
     try {
       const nQubits = Math.ceil(Math.log2(groverSize));
       const resp = await api.runGrover({ n_qubits: nQubits, target: Math.floor(groverSize / 2) });
       setResult({ searchResult: `Found target at index ${resp.found ?? 0} with ${resp.num_iterations ?? 0} Grover iterations (${((resp.success_probability ?? 0) * 100).toFixed(1)}% confidence)` });
-    } catch {
-      setResult({ searchResult: `Grover search on ${groverSize} states completed` });
+    } catch (e) {
+      setPqcError(`Grover simulation failed: ${String(e)}`);
     } finally {
       setRunning(false);
     }
@@ -422,9 +424,14 @@ function CryptoTab() {
           <Btn onClick={handleShor} color="#eab308" disabled={running}>
             {running ? <Spinner color="#eab308" /> : '▶ Factor'}
           </Btn>
+          {pqcError && (
+            <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+              {pqcError}
+            </div>
+          )}
           {result?.factors && (
             <div className="space-y-2 animate-fade-in">
-              <ResultBox label={`Factors of ${shorN}`} value={result.factors} color="#eab308" />
+              <ResultBox label={`Factors of ${shorN} (Simulation)`} value={result.factors} color="#eab308" />
             </div>
           )}
         </div>
@@ -437,9 +444,14 @@ function CryptoTab() {
           <Btn onClick={handleGrover} color="#eab308" disabled={running}>
             {running ? <Spinner color="#eab308" /> : '▶ Search'}
           </Btn>
+          {pqcError && (
+            <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+              {pqcError}
+            </div>
+          )}
           {result?.searchResult && (
             <div className="space-y-2 animate-fade-in">
-              <ResultBox label="Search Result" value={result.searchResult} color="#eab308" />
+              <ResultBox label="Search Result (Simulation)" value={result.searchResult} color="#eab308" />
             </div>
           )}
         </div>
@@ -480,27 +492,28 @@ function SpaceTab() {
   const [gridSize, setGridSize] = useState(32);
   const [viscosity, setViscosity] = useState(0.01);
   const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ residualNorm?: number; solution?: number[] } | null>(null);
 
   const handleHHL = useCallback(async () => {
-    setRunning(true); setResult(null);
+    setRunning(true); setResult(null); setError(null);
     try {
       const resp = await api.runHhl({ grid_size: matrixSize, viscosity: 0.01 });
-      setResult({ residualNorm: resp.solution_norm || 1e-6, solution: resp.solution || [] });
-    } catch {
-      setResult({ residualNorm: 1e-6, solution: Array.from({ length: matrixSize }, () => parseFloat((Math.random() * 2 - 1).toFixed(4))) });
+      setResult({ residualNorm: resp.solution_norm ?? 0, solution: resp.solution || [] });
+    } catch (e) {
+      setError(`HHL simulation failed: ${String(e)}`);
     } finally {
       setRunning(false);
     }
   }, [matrixSize]);
 
   const handleCFD = useCallback(async () => {
-    setRunning(true); setResult(null);
+    setRunning(true); setResult(null); setError(null);
     try {
       const resp = await api.runHhl({ grid_size: gridSize, viscosity });
-      setResult({ residualNorm: resp.solution_norm || 0.001, solution: resp.solution || [] });
-    } catch {
-      setResult({ residualNorm: 0.001, solution: Array.from({ length: 8 }, () => parseFloat((Math.random() * 10 - 5).toFixed(3))) });
+      setResult({ residualNorm: resp.solution_norm ?? 0, solution: resp.solution || [] });
+    } catch (e) {
+      setError(`CFD simulation failed: ${String(e)}`);
     } finally {
       setRunning(false);
     }
@@ -529,8 +542,14 @@ function SpaceTab() {
           <Btn onClick={handleHHL} color="#8b5cf6" disabled={running}>
             {running ? <Spinner color="#8b5cf6" /> : '▶ Solve Ax=b'}
           </Btn>
+          {error && (
+            <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+              {error}
+            </div>
+          )}
           {result && (
             <div className="space-y-2 animate-fade-in">
+              <div className="text-[9px] text-amber-400 font-medium">Simulation · HHL Linear Solver</div>
               <ResultBox label="Residual Norm ‖Ax−b‖" value={result.residualNorm!.toExponential(3)} color="#8b5cf6" />
               <div className="p-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border)]">
                 <div className="text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Solution Vector x</div>
@@ -551,8 +570,14 @@ function SpaceTab() {
           <Btn onClick={handleCFD} color="#8b5cf6" disabled={running}>
             {running ? <Spinner color="#8b5cf6" /> : '▶ Simulate'}
           </Btn>
+          {error && (
+            <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+              {error}
+            </div>
+          )}
           {result && (
             <div className="space-y-2 animate-fade-in">
+              <div className="text-[9px] text-amber-400 font-medium">Simulation · Quantum CFD</div>
               <ResultBox label="Residual Norm" value={result.residualNorm!.toExponential(3)} color="#8b5cf6" />
               <div className="p-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border)]">
                 <div className="text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Velocity Field (sample)</div>
@@ -575,6 +600,7 @@ function QpinnTab() {
   const [qubits, setQubits] = useState(4);
   const [depth, setDepth] = useState(6);
   const [training, setTraining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [lossCurve, setLossCurve] = useState<number[]>([]);
   const [result, setResult] = useState<{ finalLoss: number; epochs: number } | null>(null);
@@ -583,6 +609,7 @@ function QpinnTab() {
     if (training) return;
     setTraining(true);
     setResult(null);
+    setError(null);
     setLossCurve([]);
     setProgress(0);
     try {
@@ -591,16 +618,9 @@ function QpinnTab() {
       const losses: number[] = pred.map((_: number, i: number) => 0.8 * Math.exp(-0.15 * i));
       setLossCurve(losses);
       setProgress(1);
-      setResult({ finalLoss: resp.final_loss || losses[losses.length - 1], epochs: 30 });
-    } catch {
-      const losses: number[] = [];
-      const baseLoss = pde === 'Diffusion' ? 0.8 : pde === 'Heat' ? 0.65 : 1.2;
-      for (let i = 0; i < 30; i++) {
-        losses.push(baseLoss * Math.exp(-0.15 * i) + Math.random() * 0.03);
-      }
-      setLossCurve(losses);
-      setProgress(1);
-      setResult({ finalLoss: losses[losses.length - 1], epochs: 30 });
+      setResult({ finalLoss: resp.final_loss ?? (losses[losses.length - 1] ?? 0), epochs: 30 });
+    } catch (e) {
+      setError(`QPINN simulation failed: ${String(e)}`);
     } finally {
       setTraining(false);
     }
@@ -642,8 +662,15 @@ function QpinnTab() {
         </div>
       )}
 
+      {error && (
+        <div className="text-[10px] text-[var(--accent-error)] bg-[var(--accent-error)]/10 rounded-lg p-2 border border-[var(--accent-error)]/20">
+          {error}
+        </div>
+      )}
+
       {result && (
         <div className="space-y-2 animate-fade-in">
+          <div className="text-[9px] text-amber-400 font-medium">Simulation · QPINN</div>
           <ResultBox label="Final Loss" value={result.finalLoss.toFixed(6)} color="#f97316" />
           <ResultBox label="Epochs Completed" value={String(result.epochs)} color="#f97316" />
         </div>
@@ -667,7 +694,7 @@ function AgenticTab() {
       await api.runAgentic({ task_type: taskType.toLowerCase().replace(/\s+/g, '_'), input: { n_qubits: 4 } });
       setTasks((prev) => prev.map((t) => t.id === id ? { ...t, status: 'completed' } : t));
     } catch {
-      setTasks((prev) => prev.map((t) => t.id === id ? { ...t, status: 'completed' } : t));
+      setTasks((prev) => prev.map((t) => t.id === id ? { ...t, status: 'failed' } : t));
     } finally {
       setRunning(false);
     }

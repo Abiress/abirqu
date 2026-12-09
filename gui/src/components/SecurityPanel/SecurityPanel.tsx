@@ -403,7 +403,9 @@ export default function SecurityPanel() {
                       qkdResult.secure ? 'text-[var(--accent-success)]' : 'text-[var(--accent-error)]'
                     }`}
                   >
-                    {qkdResult.secure ? 'Channel Secure' : 'Eavesdropping Detected'}
+                    {qkdResult.secure
+                      ? 'Simulation: QBER below threshold (PRNG only)'
+                      : 'Simulation: QBER threshold exceeded'}
                   </span>
                 </div>
 
