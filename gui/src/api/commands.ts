@@ -582,6 +582,7 @@ export interface CircuitEncryptParams {
 }
 export interface CircuitEncryptResult {
   ciphertext: string;
+  encapsulation?: string;
   nonce: string;
   digest: string;
   algorithm: string;
@@ -596,8 +597,11 @@ export async function runCircuitEncrypt(
 
 export interface CircuitDecryptParams {
   ciphertext: string;
+  encapsulation?: string;
   nonce: string;
   digest: string;
+  algorithm?: string;
+  key_id?: string;
   key: string;
 }
 export interface CircuitDecryptResult {

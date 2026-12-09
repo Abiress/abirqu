@@ -69,10 +69,11 @@ describe('AbirQu Studio - 14 Panels Baseline Suite', () => {
     expect(container).toBeDefined();
   });
 
-  it('Panel 10: Security Panel mounts and shows disabled toy PQC notice', () => {
+  it('Panel 10: Security Panel mounts and shows NIST FIPS 203/204/205 PQC status', () => {
     const { container } = render(<SecurityPanel />);
     expect(container).toBeDefined();
-    expect(screen.getByText(/Post-Quantum Key Generation \(Disabled\)/i)).toBeTruthy();
+    expect(screen.getByText(/Post-Quantum Key Generation \(NIST FIPS 203\/204\/205\)/i)).toBeTruthy();
+    expect(screen.getByText(/Backed by pqcrypto==1\.0\.0/i)).toBeTruthy();
   });
 
   it('Panel 11: Plugins Marketplace mounts and renders search/listings', () => {

@@ -105,11 +105,11 @@ jobs:
       run: |
         set -e
         case "${{ matrix.target }}" in
-          x86_64-unknown-linux-gnu)  PLAT=manylinux2014_x86_64 ;;
-          aarch64-unknown-linux-gnu) PLAT=manylinux2014_aarch64 ;;
-          aarch64-apple-darwin)      PLAT=macosx_12_0_arm64 ;;
-          x86_64-apple-darwin)       PLAT=macosx_10_9_x86_64 ;;
-          x86_64-pc-windows-msvc)    PLAT=win_amd64 ;;
+          x86_64-unknown-linux-gnu)  PLAT_ARGS="--platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 --platform manylinux_2_34_x86_64" ;;
+          aarch64-unknown-linux-gnu) PLAT_ARGS="--platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 --platform manylinux_2_34_aarch64" ;;
+          aarch64-apple-darwin)      PLAT_ARGS="--platform macosx_12_0_arm64" ;;
+          x86_64-apple-darwin)       PLAT_ARGS="--platform macosx_12_0_x86_64" ;;
+          x86_64-pc-windows-msvc)    PLAT_ARGS="--platform win_amd64" ;;
         esac
         curl -sL -o /tmp/python.tar.gz \
           "https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-${PBS_VERSION}+${PBS_TAG}-${{ matrix.target }}-install_only_stripped.tar.gz"
@@ -122,9 +122,9 @@ jobs:
                "$WINSP/test" "$WINSP/idlelib" "$WINSP/tkinter" "$WINSP/turtledemo" 2>/dev/null || true
         SP="$PYSP/site-packages"; [ -d "$SP" ] || SP="$WINSP/site-packages"
         python -m pip install --quiet --no-cache-dir --target "$SP" \
-          --platform "$PLAT" --python-version 312 --implementation cp \
+          $PLAT_ARGS --python-version 312 --implementation cp \
           --only-binary=:all: \
-          "numpy>=1.22" "scipy>=1.7.0" "cryptography>=3.4" dist/*.whl
+          "numpy>=1.22" "scipy>=1.7.0" "cryptography>=42.0.0,<53.0.0" "pqcrypto==1.0.0" dist/*.whl
         echo "bundled runtime site-packages: $SP"
         du -sh gui/src-tauri/resources/python || true
 

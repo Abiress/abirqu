@@ -1,165 +1,128 @@
 """
-AbirGuard — Disabled Post-Quantum Security Stubs + Educational BB84 Simulation
-===============================================================================
-All toy cryptographic primitives in this module (`Kyber768`, `Dilithium2`,
-`Sphincs128f`, `BlindQuantumComputing`, and their `AbirGuard` wrapper methods)
-are DISABLED because they were non-standard and cryptographically insecure
-stubs (for example, shared secrets derived directly from public key bytes and
-signatures verified from public context without private-key proof).
+AbirGuard — Post-Quantum Cryptography (NIST FIPS 203/204/205) + Educational BB84 Simulation
+===========================================================================================
+Provides ``Kyber768`` (ML-KEM-768), ``Dilithium2`` (ML-DSA-44), ``Sphincs128f``
+(SLH-DSA-SHA2-128f), and ``AbirGuard`` backed by ``pqcrypto==1.0.0`` via
+``abirqu.security``.
 
-For production post-quantum cryptography, use a vetted implementation of:
-  - NIST FIPS 203 (ML-KEM)
-  - NIST FIPS 204 (ML-DSA)
-  - NIST FIPS 205 (SLH-DSA)
-
-`BB84QKD` remains available strictly as a classical PRNG educational simulation.
+``BlindQuantumComputing`` remains intentionally disabled because client-side
+obfuscation cannot provide cryptographic MBQC blindness. ``BB84QKD`` remains a
+classical PRNG educational simulation only.
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 
-_PQC_DISABLED_MSG = (
-    "Disabled for security: abirqu.cloud.abir_guard toy PQC stubs are "
-    "non-standard and insecure. Use a vetted library implementing NIST FIPS 203 "
-    "(ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA)."
+from ..security import MLDSA, MLKEM, SLHDSA, CircuitProtector
+
+_BQC_DISABLED_MSG = (
+    "BlindQuantumComputing is disabled: true universal blind quantum computing "
+    "requires interactive single-qubit measurement protocols with a photonic QPU; "
+    "use CircuitProtector (ML-KEM-768 + AES-256-GCM) for transport confidentiality."
 )
 
-# --- Kyber-768 (ML-KEM) ---
 
 @dataclass
 class KyberKeyPair:
-    """Kyber-768 key pair."""
+    """ML-KEM-768 (FIPS 203) key pair."""
+
     public_key: bytes
     private_key: bytes
 
 
 class Kyber768:
-    """Disabled toy Kyber-768 stub (shared secret was recoverable from public key)."""
+    """NIST FIPS 203 ML-KEM-768 wrapper backed by ``pqcrypto``."""
 
     PK_SIZE = 1184
     SK_SIZE = 2400
     CT_SIZE = 1088
     SS_SIZE = 32
 
-    def __init__(self, seed: Optional[bytes] = None):
-        self._seed = seed
-
-    def _derive_key(self, context: bytes) -> bytes:
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+    def __init__(self) -> None:
+        self._kem = MLKEM(768)
 
     def keygen(self) -> KyberKeyPair:
-        """Disabled: insecure toy Kyber-768 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        kp = self._kem.generate_keypair()
+        return KyberKeyPair(public_key=kp.public_key, private_key=kp.secret_key)
 
     def encapsulate(self, public_key: bytes) -> Tuple[bytes, bytes]:
-        """Disabled: shared secret was computable from public_key and nonce."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        enc = self._kem.encapsulate(public_key)
+        return enc.ciphertext, enc.shared_secret
 
     def decapsulate(self, ciphertext: bytes, private_key: bytes) -> bytes:
-        """Disabled: insecure toy Kyber-768 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self._kem.decapsulate(ciphertext, private_key)
 
-    @staticmethod
-    def _expand(seed: bytes, length: int) -> bytes:
-        raise NotImplementedError(_PQC_DISABLED_MSG)
-
-    @staticmethod
-    def _derive(data: bytes, length: int) -> bytes:
-        raise NotImplementedError(_PQC_DISABLED_MSG)
-
-
-# --- Dilithium-2 (ML-DSA) ---
 
 @dataclass
 class DilithiumKeyPair:
-    """Dilithium-2 key pair."""
+    """ML-DSA-44 (FIPS 204) key pair."""
+
     public_key: bytes
     private_key: bytes
 
 
 class Dilithium2:
-    """Disabled toy Dilithium-2 stub (embedded shared signing context in pk)."""
+    """NIST FIPS 204 ML-DSA-44 signature wrapper backed by ``pqcrypto``."""
 
     PK_SIZE = 1312
-    SK_SIZE = 2528
+    SK_SIZE = 2560
     SIG_SIZE = 2420
 
-    def __init__(self, seed: Optional[bytes] = None):
-        self._seed = seed
-
-    def _derive(self, context: bytes, length: int) -> bytes:
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+    def __init__(self) -> None:
+        self._dsa = MLDSA(44)
 
     def keygen(self) -> DilithiumKeyPair:
-        """Disabled: insecure toy Dilithium-2 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        kp = self._dsa.generate_keypair()
+        return DilithiumKeyPair(public_key=kp.public_key, private_key=kp.secret_key)
 
     def sign(self, message: bytes, private_key: bytes) -> bytes:
-        """Disabled: insecure toy Dilithium-2 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self._dsa.sign(message, private_key).signature
 
     def verify(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
-        """Disabled: insecure toy Dilithium-2 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self._dsa.verify(message, signature, public_key)
 
-
-# --- SPHINCS+-128f ---
 
 @dataclass
 class SphincsKeyPair:
-    """SPHINCS+ key pair."""
+    """SLH-DSA-SHA2-128f (FIPS 205) key pair."""
+
     public_key: bytes
     private_key: bytes
 
 
 class Sphincs128f:
-    """Disabled toy SPHINCS+-128f stub (signatures were forgeable from public_key)."""
+    """NIST FIPS 205 SLH-DSA-SHA2-128f signature wrapper backed by ``pqcrypto``."""
 
     PK_SIZE = 32
     SK_SIZE = 64
     SIG_SIZE = 17088
 
-    def __init__(self, seed: Optional[bytes] = None):
-        self._seed = seed
+    def __init__(self) -> None:
+        self._slh = SLHDSA(128)
 
     def keygen(self) -> SphincsKeyPair:
-        """Disabled: insecure toy SPHINCS+ stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        kp = self._slh.generate_keypair()
+        return SphincsKeyPair(public_key=kp.public_key, private_key=kp.secret_key)
 
     def sign(self, message: bytes, private_key: bytes) -> bytes:
-        """Disabled: signatures were derived from public signing_ctx."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self._slh.sign(message, private_key).signature
 
     def verify(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
-        """Disabled: insecure toy SPHINCS+ stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self._slh.verify(message, signature, public_key)
 
-
-# --- Quantum Circuit Obfuscation (BQC) ---
 
 class BlindQuantumComputing:
-    """Disabled repeating-key XOR circuit obfuscation stub."""
-
-    def __init__(self, key: Optional[bytes] = None):
-        self._key = key
+    """Disabled classical circuit obfuscation stub (cannot provide MBQC blindness)."""
 
     def obfuscate_circuit(self, circuit: Any) -> Tuple[str, str]:
-        """Disabled: used repeating-key XOR without cryptographic security."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        raise NotImplementedError(_BQC_DISABLED_MSG)
 
     def decrypt_results(self, counts: Dict, key: str) -> Dict:
-        """Disabled: no-op placeholder."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        raise NotImplementedError(_BQC_DISABLED_MSG)
 
-    @staticmethod
-    def _xor(data: bytes, key: bytes) -> bytes:
-        raise NotImplementedError(_PQC_DISABLED_MSG)
-
-
-# --- BB84 QKD Simulation ---
 
 class BB84QKD:
     """BB84 Quantum Key Distribution simulation (Educational Only).
@@ -174,64 +137,33 @@ class BB84QKD:
         eve_present: bool = False,
         error_threshold: float = 0.11,
     ) -> Dict[str, Any]:
-        """Simulate BB84 key exchange.
-
-        Parameters
-        ----------
-        num_bits : int
-            Number of bits to exchange.
-        eve_present : bool
-            Whether Eve is intercepting.
-        error_threshold : float
-            QBER threshold for detecting Eve.
-
-        Returns
-        -------
-        dict with shared_key, eve_detected, qber, bits_discarded
-        """
-        # Alice's bits and bases
         alice_bits = [os.urandom(1)[0] & 1 for _ in range(num_bits)]
         alice_bases = [os.urandom(1)[0] & 1 for _ in range(num_bits)]
-
-        # Bob's bases
         bob_bases = [os.urandom(1)[0] & 1 for _ in range(num_bits)]
-
-        # Eve's bases (if present)
         eve_bases = [os.urandom(1)[0] & 1 for _ in range(num_bits)] if eve_present else []
 
-        # Transmission
         bob_bits = []
         for i in range(num_bits):
             bit = alice_bits[i]
-
             if eve_present:
-                # Eve measures
                 if eve_bases[i] != alice_bases[i]:
-                    bit = os.urandom(1)[0] & 1  # Random collapse
-                # Eve re-prepares
+                    bit = os.urandom(1)[0] & 1
                 if eve_bases[i] != bob_bases[i]:
-                    bit = os.urandom(1)[0] & 1  # Random collapse
+                    bit = os.urandom(1)[0] & 1
             else:
                 if bob_bases[i] != alice_bases[i]:
                     bit = os.urandom(1)[0] & 1
-
             bob_bits.append(bit)
 
-        # Sifting
         matching = [i for i in range(num_bits) if alice_bases[i] == bob_bases[i]]
         sifted_alice = [alice_bits[i] for i in matching]
         sifted_bob = [bob_bits[i] for i in matching]
 
-        # Error estimation
         check_len = min(len(sifted_alice) // 2, 50)
-        check_idx = list(range(check_len))
-        errors = sum(1 for i in check_idx if sifted_alice[i] != sifted_bob[i])
+        errors = sum(1 for i in range(check_len) if sifted_alice[i] != sifted_bob[i])
         qber = errors / max(1, check_len)
-
-        # Remaining key
         key_idx = list(range(check_len, len(sifted_alice)))
-        shared_key = bytes(sifted_alice[i] * 128 + sifted_bob[i] for i in key_idx[:32])
-
+        shared_key = bytes((sifted_alice[i] * 128 + sifted_bob[i]) for i in key_idx[:32])
         eve_detected = qber > error_threshold
 
         return {
@@ -244,56 +176,80 @@ class BB84QKD:
         }
 
 
-# --- Main AbirGuard Interface ---
-
 class AbirGuard:
-    """AbirGuard interface (toy PQC primitives disabled; educational BB84 only).
+    """AbirGuard PQC security interface backed by NIST FIPS 203/204/205."""
 
-    All key-generation, KEM, signature, firmware-verification, and BQC methods
-    are disabled for security because the underlying stubs were non-standard
-    and insecure. Use a vetted NIST FIPS 203/204/205 library instead.
-    """
-
-    def __init__(self, seed: Optional[bytes] = None):
-        self._seed = seed
-        self.kyber = Kyber768(seed[:32] if seed else None)
-        self.dilithium = Dilithium2(seed[32:64] if seed and len(seed) >= 64 else seed)
-        self.sphincs = Sphincs128f(seed[64:96] if seed and len(seed) >= 96 else seed)
-        self.bqc = BlindQuantumComputing(seed[:32] if seed else None)
+    def __init__(self) -> None:
+        self.kyber = Kyber768()
+        self.dilithium = Dilithium2()
+        self.sphincs = Sphincs128f()
+        self.protector = CircuitProtector(768)
+        self.bqc = BlindQuantumComputing()
         self.qkd = BB84QKD()
+        self._permissions: Dict[str, Set[str]] = {}
 
-    def check_permissions(self, *args, **kwargs) -> bool:
-        """Disabled: placeholder always returned True without real authorization."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+    def grant_permission(self, subject: str, action: str) -> None:
+        self._permissions.setdefault(subject, set()).add(action)
 
-    def verify_quantum_firmware(self, firmware_hex: str) -> Dict[str, Any]:
-        """Disabled: previously claimed SPHINCS+-128f verification via plain SHA3-256."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+    def check_permissions(self, subject: str, action: str) -> bool:
+        """Fail closed unless ``subject`` has been explicitly granted ``action``."""
+        return action in self._permissions.get(subject, set())
+
+    def verify_quantum_firmware(
+        self,
+        firmware_payload: bytes,
+        signature: bytes,
+        public_key: bytes,
+    ) -> Dict[str, Any]:
+        """Verify firmware authenticity via SLH-DSA-SHA2-128f (FIPS 205)."""
+        verified = self.sphincs.verify(firmware_payload, signature, public_key)
+        return {"verified": verified, "algorithm": "SLH-DSA-SHA2-128f"}
 
     def generate_keypair(self, algorithm: str = "kyber") -> Dict[str, Any]:
-        """Disabled: insecure toy PQC stubs."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        algo = algorithm.lower()
+        if algo in ("kyber", "kyber768", "ml-kem-768"):
+            kp = self.kyber.keygen()
+            return {"algorithm": "ML-KEM-768", "public_key": kp.public_key, "private_key": kp.private_key}
+        if algo in ("dilithium", "dilithium2", "ml-dsa-44"):
+            kp = self.dilithium.keygen()
+            return {"algorithm": "ML-DSA-44", "public_key": kp.public_key, "private_key": kp.private_key}
+        if algo in ("sphincs", "sphincs128f", "slh-dsa-sha2-128f"):
+            kp = self.sphincs.keygen()
+            return {"algorithm": "SLH-DSA-SHA2-128f", "public_key": kp.public_key, "private_key": kp.private_key}
+        raise ValueError(f"Unsupported PQC algorithm: {algorithm}")
 
     def encrypt_key_exchange(self, public_key: bytes) -> Tuple[bytes, bytes]:
-        """Disabled: insecure toy Kyber-768 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self.kyber.encapsulate(public_key)
 
     def decrypt_key_exchange(self, ciphertext: bytes, private_key: bytes) -> bytes:
-        """Disabled: insecure toy Kyber-768 stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        return self.kyber.decapsulate(ciphertext, private_key)
 
     def sign(self, message: bytes, private_key: bytes, algorithm: str = "dilithium") -> bytes:
-        """Disabled: insecure toy signature stubs."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        algo = algorithm.lower()
+        if algo in ("dilithium", "dilithium2", "ml-dsa-44"):
+            return self.dilithium.sign(message, private_key)
+        if algo in ("sphincs", "sphincs128f", "slh-dsa-sha2-128f"):
+            return self.sphincs.sign(message, private_key)
+        raise ValueError(f"Unsupported signature algorithm: {algorithm}")
 
-    def verify(self, message: bytes, signature: bytes, public_key: bytes, algorithm: str = "dilithium") -> bool:
-        """Disabled: insecure toy signature stubs."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+    def verify(
+        self,
+        message: bytes,
+        signature: bytes,
+        public_key: bytes,
+        algorithm: str = "dilithium",
+    ) -> bool:
+        algo = algorithm.lower()
+        if algo in ("dilithium", "dilithium2", "ml-dsa-44"):
+            return self.dilithium.verify(message, signature, public_key)
+        if algo in ("sphincs", "sphincs128f", "slh-dsa-sha2-128f"):
+            return self.sphincs.verify(message, signature, public_key)
+        return False
 
-    def simulate_qkd(self, num_bits: int = 256, eve_present: bool = False) -> Dict:
+    def simulate_qkd(self, num_bits: int = 256, eve_present: bool = False) -> Dict[str, Any]:
         """Simulate BB84 QKD (educational simulation only; not cryptographic security)."""
         return self.qkd.simulate(num_bits=num_bits, eve_present=eve_present)
 
     def obfuscate_circuit(self, circuit: Any) -> Tuple[str, str]:
-        """Disabled: weak repeating-key XOR obfuscation stub."""
-        raise NotImplementedError(_PQC_DISABLED_MSG)
+        """Disabled: use ``CircuitProtector`` (ML-KEM-768 + AES-256-GCM) instead."""
+        return self.bqc.obfuscate_circuit(circuit)

@@ -301,13 +301,73 @@ def handle_qcomm_bb84(params: Dict[str, Any]) -> Dict[str, Any]:
 # Cryptography / PQC — wraps abirqu.security post-quantum implementations
 # ─────────────────────────────────────────────────────────────────────────
 
+def _pqc_keychain():
+    """Lazily return a shared KeychainCredentialStore instance for PQC secret keys."""
+    from abirqu.hardware.keychain import KeychainCredentialStore
+
+    if not hasattr(_pqc_keychain, "_store"):
+        _pqc_keychain._store = KeychainCredentialStore(service_name="abirqu-pqc")
+    return _pqc_keychain._store
+
+
 def handle_pqc_keygen(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Disabled for security: toy PQC stubs in ``abirqu.security`` are disabled.
+    Generate a standards-compliant NIST PQC keypair via ``pqcrypto==1.0.0``
+    (FIPS 203 ML-KEM, FIPS 204 ML-DSA, or FIPS 205 SLH-DSA).
+    Secret keys are stored in the OS keychain and never returned over IPC.
     """
-    from abirqu.security import _PQC_DISABLED_MSG
+    import uuid
+    from abirqu.security import MLDSA, MLKEM, SLHDSA
 
-    raise NotImplementedError(_PQC_DISABLED_MSG)
+    scheme = str(params.get("scheme", "kyber")).lower()
+    sec_level = params.get("security_level")
+
+    if scheme in ("kyber", "kyber512", "kyber768", "kyber1024", "ml-kem", "ml-kem-512", "ml-kem-768", "ml-kem-1024"):
+        lvl = int(sec_level) if sec_level in (512, 768, 1024) else (
+            512 if "512" in scheme else 1024 if "1024" in scheme else 768
+        )
+        kem = MLKEM(lvl)
+        kp = kem.generate_keypair()
+        algo_name = kem.algorithm_name
+        sk_bytes = kp.secret_key
+        pk_bytes = kp.public_key
+    elif scheme in ("dilithium", "dilithium2", "dilithium3", "dilithium5", "ml-dsa", "ml-dsa-44", "ml-dsa-65", "ml-dsa-87"):
+        lvl = int(sec_level) if sec_level in (2, 3, 5, 44, 65, 87) else (
+            65 if ("3" in scheme or "65" in scheme) else 87 if ("5" in scheme or "87" in scheme) else 44
+        )
+        dsa = MLDSA(lvl)
+        kp = dsa.generate_keypair()
+        algo_name = dsa.algorithm_name
+        sk_bytes = kp.secret_key
+        pk_bytes = kp.public_key
+    elif scheme in ("sphincs", "sphincs+", "slh-dsa", "slh-dsa-sha2-128f", "slh-dsa-sha2-192f", "slh-dsa-sha2-256f"):
+        lvl = int(sec_level) if sec_level in (128, 192, 256) else (
+            192 if "192" in scheme else 256 if "256" in scheme else 128
+        )
+        slh = SLHDSA(lvl)
+        kp = slh.generate_keypair()
+        algo_name = slh.algorithm_name
+        sk_bytes = kp.secret_key
+        pk_bytes = kp.public_key
+    else:
+        raise ValueError(f"Unsupported PQC scheme: {scheme}")
+
+    key_id = f"pqc_{algo_name.lower()}_{uuid.uuid4().hex[:12]}"
+    store = _pqc_keychain()
+    backend = store.set_secret(key_id, sk_bytes.hex())
+
+    return {
+        "scheme": algo_name,
+        "algorithm": algo_name,
+        "key_id": key_id,
+        "keychain_backend": backend,
+        "public_key_hex": pk_bytes.hex(),
+        "public_key_bytes": len(pk_bytes),
+        "secret_key_bytes": len(sk_bytes),
+        "public_key_shape": [1, len(pk_bytes)],
+        "secret_key_shape": [1, len(sk_bytes)],
+        "public_key_preview": [list(pk_bytes[:32])],
+    }
 
 
 def handle_pqc_assess(params: Dict[str, Any]) -> Dict[str, Any]:
@@ -553,22 +613,95 @@ def handle_qcomm_network(params: Dict[str, Any]) -> Dict[str, Any]:
 
 def handle_circuit_encrypt(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Disabled for security: circuit encryption depended on the disabled
-    toy KyberKEM stub in ``abirqu.security``.
+    Encrypt a circuit using ML-KEM-768 (FIPS 203) + HKDF-SHA256 + AES-256-GCM.
+    The recipient secret key is stored in the OS keychain (never returned over IPC).
     """
-    from abirqu.security import _PQC_DISABLED_MSG
+    import uuid
+    from abirqu.circuit import Circuit
+    from abirqu.security import CircuitProtector
 
-    raise NotImplementedError(_PQC_DISABLED_MSG)
+    cdata = params.get("circuit_data", {})
+    n_qubits = int(cdata.get("num_qubits", 2))
+    circ = Circuit(n_qubits, cdata.get("name", "encrypted_circuit"))
+    for g in cdata.get("gates", []):
+        name = str(g.get("name", "H")).upper()
+        qubits = [int(q) for q in g.get("qubits", [0])]
+        gparams = [float(p) for p in g.get("params", [])]
+        if name == "H" and qubits:
+            circ.h(qubits[0])
+        elif name == "X" and qubits:
+            circ.x(qubits[0])
+        elif name == "Y" and qubits:
+            circ.y(qubits[0])
+        elif name == "Z" and qubits:
+            circ.z(qubits[0])
+        elif name in ("CX", "CNOT") and len(qubits) >= 2:
+            circ.cx(qubits[0], qubits[1])
+        elif name == "RX" and qubits and gparams:
+            circ.rx(gparams[0], qubits[0])
+        elif name == "RY" and qubits and gparams:
+            circ.ry(gparams[0], qubits[0])
+        elif name == "RZ" and qubits and gparams:
+            circ.rz(gparams[0], qubits[0])
+
+    level = int(params.get("security_level", 768))
+    protector = CircuitProtector(level)
+    kp = protector.generate_keys()
+    bundle = protector.encrypt_circuit(circ, kp.public_key)
+
+    key_id = f"circuit_mlkem_{uuid.uuid4().hex[:12]}"
+    store = _pqc_keychain()
+    store.set_secret(key_id, kp.secret_key.hex())
+
+    return {
+        "ciphertext": bundle["ciphertext"].hex(),
+        "encapsulation": bundle["encapsulation"].hex(),
+        "nonce": bundle["nonce"].hex(),
+        "digest": "",
+        "algorithm": bundle["algorithm"],
+        "key_id": key_id,
+        "key": "",
+    }
 
 
 def handle_circuit_decrypt(params: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Disabled for security: circuit decryption depended on the disabled
-    toy KyberKEM stub in ``abirqu.security``.
+    Decrypt a circuit protected with :func:`handle_circuit_encrypt`, retrieving
+    the secret key from the OS keychain by ``key_id``.
     """
-    from abirqu.security import _PQC_DISABLED_MSG
+    from abirqu.security import CircuitProtector
 
-    raise NotImplementedError(_PQC_DISABLED_MSG)
+    key_id = params.get("key_id", "")
+    raw_key_hex = params.get("secret_key") or params.get("key") or ""
+    if key_id:
+        stored = _pqc_keychain().get_secret(key_id)
+        if not stored:
+            return {"success": False, "error": f"Secret key not found in keychain for key_id={key_id}"}
+        secret_key = bytes.fromhex(stored)
+    elif raw_key_hex:
+        secret_key = bytes.fromhex(raw_key_hex)
+    else:
+        return {"success": False, "error": "Missing key_id or secret_key"}
+
+    level = 512 if "512" in str(params.get("algorithm", "")) else 1024 if "1024" in str(params.get("algorithm", "")) else 768
+    protector = CircuitProtector(level)
+    try:
+        circ = protector.decrypt_circuit(
+            {
+                "ciphertext": params["ciphertext"],
+                "encapsulation": params["encapsulation"],
+                "nonce": params["nonce"],
+                "algorithm": params.get("algorithm", f"ML-KEM-{level}+AES-256-GCM"),
+            },
+            secret_key,
+        )
+        return {
+            "success": True,
+            "num_qubits": circ.num_qubits,
+            "num_gates": len(circ.gates),
+        }
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
 
 
 # ─────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
-import hashlib
 import math
 import os
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 class EntanglementSwapper:
@@ -52,37 +53,31 @@ class QKDTelemetryChannel:
         self._shared_key = os.urandom(32)
 
     def negotiate_key(self, num_raw_bits):
-        # Simulate QKD
+        # Classical simulation only — does NOT provide real QKD security
         sifted = num_raw_bits // 2
         qber = 0.02
         return {
             "sifted_key_length": sifted,
             "qber": qber,
-            "is_secure": qber < 0.11,
-            "final_key_hex": self._shared_key.hex()
+            "simulation_only": True,
+            "note": "Classical simulation only; uses AES-256-GCM over OS random key",
         }
 
     def encrypt_telemetry_frame(self, plaintext):
         plaintext_bytes = plaintext.encode("utf-8")
-        key_stream = b""
-        counter = 0
-        while len(key_stream) < len(plaintext_bytes):
-            key_stream += hashlib.sha256(self._shared_key + counter.to_bytes(4, "big")).digest()
-            counter += 1
-        ciphertext = bytes(p ^ k for p, k in zip(plaintext_bytes, key_stream))
+        nonce = os.urandom(12)
+        ct = AESGCM(self._shared_key).encrypt(nonce, plaintext_bytes, None)
         return {
-            "ciphertext_hex": ciphertext.hex(),
-            "security_level": "InformationTheoretic"
+            "nonce_hex": nonce.hex(),
+            "ciphertext_hex": ct.hex(),
+            "algorithm": "AES-256-GCM (simulated QKD key)",
+            "simulation_only": True,
         }
 
-    def decrypt_telemetry_frame(self, ciphertext_hex):
+    def decrypt_telemetry_frame(self, ciphertext_hex, nonce_hex):
+        nonce = bytes.fromhex(nonce_hex)
         ciphertext_bytes = bytes.fromhex(ciphertext_hex)
-        key_stream = b""
-        counter = 0
-        while len(key_stream) < len(ciphertext_bytes):
-            key_stream += hashlib.sha256(self._shared_key + counter.to_bytes(4, "big")).digest()
-            counter += 1
-        plaintext = bytes(c ^ k for c, k in zip(ciphertext_bytes, key_stream))
+        plaintext = AESGCM(self._shared_key).decrypt(nonce, ciphertext_bytes, None)
         return plaintext.decode("utf-8")
 
 class EntanglementSensorNetwork:
@@ -109,9 +104,3 @@ class EntanglementSensorNetwork:
             "quantum_advantage_factor": sql / hl,
             "entanglement_state": f"GHZ_{self.num_sensors}"
         }
-
-
-# Re-export phase 31 production implementations.
-from .space import (
-    EntanglementSwapper,
-)

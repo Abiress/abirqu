@@ -33,8 +33,8 @@ This document tracks the verified status of every SDK, Desktop IDE, and operatio
 | **Local Audit Trail (`AuditLogger`)** | Operational | Partial | In-memory & optional local JSON file helper only; no tamper-evident server store or SIEM export | `tests/test_feature_status.py` |
 | **Local RBAC (`RBACController`)** | Operational | Partial | In-memory Python role/permission map only; not enforced over multi-user IDE sessions or backend APIs | `tests/test_feature_status.py` |
 | **Offline Local Execution** | Operational | Partial | Desktop IDE & local Python simulator work locally without internet except remote QPU/LLM calls (dedicated air-gapped enterprise distribution is Planned) | `gui/src/test/phase5_e2e.test.tsx` |
-| **Legacy Toy PQC (`abirqu.security`, `abir_guard.py`)** | Crypto | Disabled | Raises `NotImplementedError` pending vetted NIST FIPS 203/204/205 integration | `tests/test_pqc_qkd_readiness.py` |
-| **Vetted NIST PQC (ML-KEM / ML-DSA / SLH-DSA)** | Crypto | Planned | Scheduled in Launch Work Order tasks `C1`–`C7` | — |
+| **BlindQuantumComputing (`abir_guard.py`)** | Crypto | Disabled | Client-side XOR obfuscation removed (`NotImplementedError`); use `CircuitProtector` (`ML-KEM-768 + AES-256-GCM`) for confidentiality | `tests/test_pqc_qkd_readiness.py` |
+| **Vetted NIST PQC (`ML-KEM` / `ML-DSA` / `SLH-DSA`)** | Crypto | Working | Standards-compliant FIPS 203/204/205 backed by `pqcrypto==1.0.0` + `cryptography` AES-256-GCM; toy stubs removed (`tests/test_pqc_qkd_readiness.py`) | `tests/test_pqc_qkd_readiness.py` |
 | **SSO / SAML Enterprise Authentication** | Operational | Planned | No SSO/SAML implementation exists in repo; planned for enterprise tier | — |
 | **Air-Gapped Enterprise Bundle & License Keys** | Operational | Planned | Offline-verifiable signed license keys and enterprise packaging scheduled in `J4` | — |
 | **Signed Desktop Installers & Auto-Updater** | Desktop | Planned | Unsigned CI builds run in GitHub Actions; Authenticode/Apple notarization & updater signing scheduled in `F1`–`F2` | — |

@@ -4,16 +4,13 @@ import { api, runCircuitEncrypt, runCircuitDecrypt } from '../../api/commands';
 type SecurityTab = 'keygen' | 'qkd' | 'circuit';
 
 const ALGORITHMS = [
-  { id: 'kyber', name: 'Kyber-768', type: 'KEM', size: 2400 },
-  { id: 'dilithium', name: 'Dilithium-2', type: 'Signature', size: 2528 },
-  { id: 'sphincs', name: 'SPHINCS+-128f', type: 'Signature', size: 17088 },
+  { id: 'kyber', name: 'ML-KEM-768', type: 'FIPS 203 KEM', size: 2400 },
+  { id: 'dilithium', name: 'ML-DSA-44', type: 'FIPS 204 Sig', size: 2560 },
+  { id: 'sphincs', name: 'SLH-DSA-SHA2-128f', type: 'FIPS 205 Sig', size: 64 },
 ];
 
-// Toy PQC implementations (KyberKEM, DilithiumSignatures, SPHINCSSignatures,
-// CircuitProtector) are intentionally disabled in abirqu.security because they were
-// non-standard and insecure stubs. Enable only after backing with a vetted NIST
-// FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA) library.
-const REAL_BACKED_ALGOS = new Set<string>();
+// Backed by vetted pqcrypto==1.0.0 implementations of FIPS 203/204/205.
+const REAL_BACKED_ALGOS = new Set<string>(['kyber', 'dilithium', 'sphincs']);
 
 function matrixToHexPreview(matrix: number[][], maxBytes: number): string {
   const flat = matrix.flat();
@@ -53,6 +50,7 @@ export default function SecurityPanel() {
   const [decryptResult, setDecryptResult] = useState<string | null>(null);
   const [encKey, setEncKey] = useState<string>('');
   const [encNonce, setEncNonce] = useState<string>('');
+  const [encEncapsulation, setEncEncapsulation] = useState<string>('');
   const [encDigest, setEncDigest] = useState<string>('');
   const [encMetadata, setEncMetadata] = useState<{
     algorithm: string;
@@ -135,6 +133,7 @@ export default function SecurityPanel() {
         circuit_data: { num_qubits: 4, gates },
       });
       setEncryptedOutput(resp.ciphertext);
+      setEncEncapsulation(resp.encapsulation || '');
       setEncKey(resp.key || '');
       setEncNonce(resp.nonce || '');
       setEncDigest(resp.digest || '');
@@ -145,6 +144,7 @@ export default function SecurityPanel() {
       });
     } catch (e) {
       setEncryptedOutput(null);
+      setEncEncapsulation('');
       setEncKey('');
       setEncNonce('');
       setEncDigest('');
@@ -161,8 +161,11 @@ export default function SecurityPanel() {
     try {
       const resp = await runCircuitDecrypt({
         ciphertext: encryptedOutput || '',
+        encapsulation: encEncapsulation,
         nonce: encNonce,
         digest: encDigest,
+        algorithm: encMetadata?.algorithm,
+        key_id: encMetadata?.keyId,
         key: encKey,
       });
       if (resp.success) {
@@ -173,7 +176,7 @@ export default function SecurityPanel() {
     } catch (e) {
       setEncError(String(e));
     }
-  }, [encryptedOutput, encNonce, encDigest, encKey, circuitInput]);
+  }, [encryptedOutput, encEncapsulation, encNonce, encDigest, encMetadata, encKey, circuitInput]);
 
   const tabs: { key: SecurityTab; label: string; icon: string }[] = [
     { key: 'keygen', label: 'Key Generation', icon: '🔑' },
@@ -206,10 +209,10 @@ export default function SecurityPanel() {
         {activeTab === 'keygen' && (
           <div className="space-y-3 animate-fade-in">
             <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-              Post-Quantum Key Generation (Disabled)
+              Post-Quantum Key Generation (NIST FIPS 203/204/205)
             </div>
-            <div className="text-[10px] text-amber-400 bg-amber-500/10 rounded-lg p-2 border border-amber-500/20">
-              Disabled for security: toy Kyber/Dilithium/SPHINCS+ stubs were removed. Use a vetted library implementing NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), or FIPS 205 (SLH-DSA).
+            <div className="text-[10px] text-[var(--accent-success)] bg-[var(--accent-success)]/10 rounded-lg p-2 border border-[var(--accent-success)]/20">
+              Backed by pqcrypto==1.0.0 (ML-KEM, ML-DSA, SLH-DSA). Private keys stay in OS keychain only.
             </div>
 
             {/* Algorithm selector */}
@@ -467,10 +470,10 @@ export default function SecurityPanel() {
         {activeTab === 'circuit' && (
           <div className="space-y-3 animate-fade-in">
             <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-medium">
-              Circuit Encryption (Disabled)
+              Circuit Encryption (ML-KEM-768 + AES-256-GCM)
             </div>
-            <div className="text-[10px] text-amber-400 bg-amber-500/10 rounded-lg p-2 border border-amber-500/20">
-              Disabled for security: relied on toy KyberKEM stub. Do not use for confidential circuits.
+            <div className="text-[10px] text-[var(--accent-success)] bg-[var(--accent-success)]/10 rounded-lg p-2 border border-[var(--accent-success)]/20">
+              Uses FIPS 203 ML-KEM-768 key encapsulation + HKDF-SHA256 + AES-256-GCM with OS keychain secret storage.
             </div>
 
             {/* Circuit input */}
@@ -487,7 +490,7 @@ export default function SecurityPanel() {
             {/* Encrypt button */}
             <button
               onClick={handleEncryptCircuit}
-              disabled={true}
+              disabled={encrypting}
               className="w-full py-2 rounded-lg text-[11px] font-semibold bg-[var(--accent-primary)] text-white hover:shadow-lg hover:shadow-[var(--accent-primary)]/20 transition-all disabled:opacity-50"
             >
               {encrypting ? (
@@ -496,7 +499,7 @@ export default function SecurityPanel() {
                   Encrypting...
                 </span>
               ) : (
-                'Encrypt Circuit (Disabled)'
+                'Encrypt Circuit'
               )}
             </button>
             {encError && (

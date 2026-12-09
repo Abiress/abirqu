@@ -34,7 +34,9 @@ dependencies = [
     "networkx>=2.6",
     "requests>=2.31.0",
     "packaging>=21.0",
-    "keyring>=24.0.0"
+    "keyring>=24.0.0",
+    "cryptography>=42.0.0,<53.0.0",
+    "pqcrypto==1.0.0",
 ]
 
 [project.urls]
@@ -60,7 +62,7 @@ spinq = ["requests>=2.31"]
 all-hardware = ["abirqu[ibm,dwave,aws,azure,cirq]"]
 gpu = ["cupy>=12.0.0"]
 visualization = ["matplotlib>=3.5.0"]
-crypto = ["cryptography>=3.4.0"]
+crypto = ["cryptography>=42.0.0,<53.0.0", "pqcrypto==1.0.0"]
 dev = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
