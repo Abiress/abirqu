@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/version-1.2.5-blue?style=for-the-badge" alt="Version"/>
   <img src="https://img.shields.io/badge/build-passing-brightgreen?style=for-the-badge" alt="Build"/>
   <img src="https://img.shields.io/badge/tests-800%2B%20PASS-brightgreen?style=for-the-badge" alt="Tests"/>
-  <img src="https://img.shields.io/badge/backends-12%20Real-purple?style=for-the-badge" alt="Backends"/>
+  <img src="https://img.shields.io/badge/providers-5%20Supported%20%2B%207%20Planned-purple?style=for-the-badge" alt="Providers"/>
   <img src="https://img.shields.io/badge/GUI-Full%20IDE%20(14%20panels)-purple?style=for-the-badge" alt="GUI"/>
   <img src="https://img.shields.io/badge/simulators-6%20Backends-orange?style=for-the-badge" alt="Simulators"/>
   <img src="https://img.shields.io/pypi/v/abirqu?color=blue&label=PyPI&style=for-the-badge" alt="PyPI"/>
@@ -39,7 +39,7 @@
 ### What makes AbirQu different
 
 - **Unified execution** — `QuantumRun` does sampling, estimation, error mitigation, and ML in one call
-- **12 hardware backends** — IBM Quantum, IonQ, Rigetti, Quantinuum, AWS Braket, Azure Quantum, Google, D-Wave, SpinQ, Pasqal, OQC, QuEra (SDK adapters implemented, mock/sim validated; untested on physical hardware)
+- **5 supported provider adapters (+ 7 planned)** — Google Quantum (`cirq.Simulator`), IonQ, IBM Quantum, AWS Braket, Azure Quantum (simulator/mock verified; **untested on physical hardware**); 7 additional adapters remain **Planned** — see [docs/PROVIDER_SUPPORT.md](docs/PROVIDER_SUPPORT.md)
 - **6 simulation engines** — GPU (CuPy), Clifford (stabilizer tableau), MPS (tensor network), TTN (tree tensor network), Monte Carlo (quantum jumps), NumPy (portable fallback)
 - **Full transpiler pipeline** — ML-enhanced with RL qubit routing + GNN layout, target-aware decomposition for 10 backends, SABRE routing, ASAP scheduling
 - **Quantum error correction** — Surface/Color/Stabilizer codes, 6 decoders (MWPM, Union-Find, Belief Propagation, GPU-accelerated), magic state distillation, fault-tolerant compiler
@@ -67,11 +67,8 @@
 │  Circuit DSL │ Gate Matrices │ ML Transpiler │ Noise Toolkit         │
 │  Auto-differentiation │ Dynamical Decoupling │ Resource Estimation   │
 ├─────────────────────────────────────────────────────────────────────┤
-│  12 Hardware Backends      │  6 Simulation Engines                   │
-│  IBM, IonQ, Rigetti,       │  GPU, Clifford, MPS, TTN,              │
-│  Quantinuum, AWS, Azure,   │  Monte Carlo, NumPy                    │
-│  Google, D-Wave, Pasqal,   │                                         │
-│  OQC, QuEra, SpinQ         │                                         │
+│  5 Supported + 7 Planned   │  6 Simulation Engines                   │
+│  Adapters (see docs)       │  GPU, Clifford, MPS, TTN,              │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Quantum OS    │  QEC (Surface/Color/Stabilizer)                     │
 │  Job Queue     │  6 Decoders (MWPM + Union-Find) │ Magic State       │
@@ -160,7 +157,7 @@ All modules use **pure NumPy with OpenBLAS DYNAMIC_ARCH** — runs on Intel, AMD
 |-----------|----------------------------|--------|------|--------|
 | **Desktop IDE** | Tauri + React IDE (`gui/`) | External / Jupyter | External / Jupyter | AWS Console |
 | **QASM / Quirk / Quantikz** | Unitary-verified round-trip (`1e-9`) | QASM2 / QASM3 | JSON / QASM | OpenQASM3 |
-| **Hardware adapters** | 12 adapters (**untested on physical hardware**; contract-tested on mock) | IBM Runtime verified | Google Quantum verified | AWS Braket verified |
+| **Hardware adapters** | 5 Supported (simulator/mock tested) + 7 Planned ([PROVIDER_SUPPORT.md](docs/PROVIDER_SUPPORT.md)); **untested on physical hardware** | IBM Runtime verified | Google Quantum verified | AWS Braket verified |
 | **Live Debugger & Noise Lab** | Step-by-step $\rho$, Bloch vectors, analytical TVD (`gui/src/components/Debugger`) | Separate extensions | Separate modules | Managed simulators |
 | **Sandboxed Plugins** | Subprocess permission isolation (`tests/test_plugins_out_of_process.py`) | Python plugins | Python plugins | Python SDK |
 
@@ -202,22 +199,18 @@ Real, reproducible measurements on `server_headless.py` + vectorized `NumPySimul
 | **Bernstein-Vazirani** | `abirqu.library` | BV algorithm circuit |
 | **Random Circuit** | `abirqu.library` | Random benchmark circuits |
 
-### 12 Hardware Backends
+### Hardware Provider Adapters (5 Supported + 7 Planned)
 
-| Backend | Type | Status | Notes |
-|---------|------|--------|-------|
-| **IBM Quantum** | Superconducting | Untested on hardware | Mock/sim validated; qiskit-ibm-runtime adapter |
-| **D-Wave** | Quantum Annealer | Untested on hardware | Mock/sim validated; QUBO builder |
-| **SpinQ** | Trapped Ion | Untested on hardware | Mock/sim validated; SQaaS REST API |
-| **AWS Braket** | Multi-hardware | Untested on hardware | Mock/sim validated; Braket adapter |
-| **Azure Quantum** | Multi-hardware | Untested on hardware | Mock/sim validated; Azure adapter |
-| **Google Quantum** | Superconducting | Untested on hardware | Mock/sim validated; Cirq adapter |
-| **IonQ** | Trapped Ion | Untested on hardware | Mock/sim validated; IonQ adapter |
-| **Rigetti** | Superconducting | Untested on hardware | Mock/sim validated; Rigetti adapter |
-| **Quantinuum** | Trapped Ion | Untested on hardware | Mock/sim validated; Quantinuum adapter |
-| **Pasqal** | Neutral Atom | Untested on hardware | Mock/sim validated; Rydberg noise models |
-| **OQC** | Superconducting | Untested on hardware | Mock/sim validated; OQC adapter |
-| **QuEra** | Neutral Atom | Untested on hardware | Mock/sim validated; Aquila adapter |
+All cloud adapters are **untested on physical hardware**. See [docs/PROVIDER_SUPPORT.md](docs/PROVIDER_SUPPORT.md) for evidence and endpoints.
+
+| Backend | Type | Status | Verification Scope |
+|---|---|---|---|
+| **Google Quantum** | Superconducting | Supported (Sim/Mock) · Untested on hardware | Live local `cirq.Simulator` Bell test; `cirq_google` QPU untested |
+| **IonQ** | Trapped Ion | Supported (Mock REST) · Untested on hardware | Mocked IonQ REST API v0.3 end-to-end Bell test |
+| **IBM Quantum** | Superconducting | Supported (Mock SDK/REST) · Untested on hardware | Mocked `qiskit-ibm-runtime` + Cloud IQP IAM probe |
+| **AWS Braket** | Multi-hardware | Supported (Mock SDK) · Untested on hardware | Mocked `amazon-braket-sdk` submit/result contract test |
+| **Azure Quantum** | Multi-hardware | Supported (Mock SDK) · Untested on hardware | Mocked `azure-quantum` submit/result contract test |
+| **Rigetti, Pasqal, Quantinuum, D-Wave, OQC, QuEra, SpinQ** | Multi-tech | Planned · Untested | Unverified endpoints, incomplete async result fetch, or commercial SDK unavailable in CI |
 
 ### Simulation Backends
 
@@ -592,7 +585,7 @@ Test Files:
 | **v1.2.2** | 2026-07-13 | **GUI Fully Wired** — All 14 panels use real SDK backend (no mock data). ExplorerPanel filesystem, PluginsPanel real listing, Console job polling, QCommPanel/DomainPanel error states, SecurityPanel key passing, BlochSphere multi-qubit fix, TTN bug fix. |
 | **v1.2.1** | 2026-07-07 | **Core SDK Completion** — TTN Simulator (200+ qubits), Cross-SDK Inbound (Qiskit/Cirq/PennyLane), Job Orchestration (SQLite, 4 schedulers), Auto-differentiation (parameter-shift/adjoint), Dynamical Decoupling (XY4/XY8/CPMG/UDD), Union-Find Decoder, Distributed Simulation (MPI). 75 new tests (627→702). |
 | **v1.2.0** | 2026-07-07 | **Full Quantum IDE** — 14 panels: Circuit Editor, Python/QASM, Explorer, QEC Lab, Quantum Comm, Domain Modules (Chemistry/OSINT/Crypto/Space/QPINN/Agentic), Security, Plugins, Ask Quantum (NL2Q), Settings. Framework integration (Qiskit/Cirq/OQTOPUS/D-Wave), resizable panels, noise simulation, export reports, Bloch sphere. **Backend fixes**: All handlers verified and fixed (QEC 7 code types, Chemistry VQE, Grover, QPINN, Crypto lattice, Agentic). **GUI wiring**: All panels use real SDK implementations (QCommPanel, DomainPanel OSINT, SecurityPanel Circuit). Cross-platform installers built and tested. |
-| **v1.1.0** | 2026-07-06 | **Production Readiness** — Published on PyPI, CI/CD, Shor's algorithm, Grover fixed, VQE chemical accuracy, IBM hardware verified (ibm_fez), 627 tests |
+| **v1.1.0** | 2026-07-06 | Initial PyPI release, CI/CD, Shor/Grover/VQE implementations, provider adapters (untested on hardware) |
 | **v1.0.0** | 2026-07-05 | **Full Stack** — Hardware calibration, device characterization, noise profiling, hardware-aware compiler, cloud manager, 412 tests |
 | **v0.8.0** | 2026-07 | **GUI** — Visual circuit editor, Bloch sphere, state vector, histograms, hardware panel, 125 tests |
 | **v0.7.0** | 2026-07 | **QEC** — Stabilizer/Surface/Color codes, 6 decoders, magic state distillation, 83 tests |

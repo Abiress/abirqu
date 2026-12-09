@@ -245,3 +245,169 @@ def test_mock_backend_circuit_execution_contract():
     assert result.get("success") is True
     counts = result.get("counts", {})
     assert "00" in counts or "11" in counts
+
+
+def test_supported_providers_end_to_end_bell(monkeypatch):
+    """Task B4: One end-to-end Bell circuit submit + query + fetch_result run per Supported provider."""
+    import sys
+    import types
+    import numpy as np
+    from abirqu.backend import JobStatus
+    from abirqu.backends.aws import AWSBraketBackend, AWSBraketCredentials
+    from abirqu.backends.azure import AzureQuantumBackend, AzureQuantumCredentials
+    from abirqu.backends.google import GoogleQuantumBackend
+    from abirqu.backends.ibm import IBMQuantumBackend, IBMQuantumCredentials
+    from abirqu.backends.ionq import IonQBackend, IonQCredentials
+
+    bell = Circuit(2, "b4_bell")
+    bell.h(0)
+    bell.cx(0, 1)
+
+    # 1. Google Quantum (live Cirq simulator when installed, otherwise mocked cirq.Simulator)
+    try:
+        import cirq  # noqa: F401
+        g_backend = GoogleQuantumBackend(processor_id=None)
+        g_handle = g_backend.submit(bell, shots=200)
+        g_res = g_handle.result()
+    except (ImportError, RuntimeError):
+        fake_cirq = types.ModuleType("cirq")
+        fake_cirq.Simulator = lambda: types.SimpleNamespace(
+            run=lambda cq, repetitions=200: types.SimpleNamespace(
+                measurements={"result": np.array([[0, 0]] * (repetitions // 2) + [[1, 1]] * (repetitions // 2))}
+            )
+        )
+        monkeypatch.setitem(sys.modules, "cirq", fake_cirq)
+        monkeypatch.setattr("abirqu.converters.to_cirq", lambda c, add_measurement=True: (c, None))
+        g_backend = GoogleQuantumBackend(processor_id=None)
+        g_handle = g_backend.submit(bell, shots=200)
+        g_res = g_handle.result()
+    assert g_res["success"] is True
+    assert set(g_res["counts"].keys()).issubset({"00", "11"})
+
+    # 2. IonQ (documented REST API v0.3 mocked end-to-end)
+    ionq_backend = IonQBackend(credentials=IonQCredentials(api_key="ionq-mock"), target="simulator")
+
+    def _mock_ionq_request(method, url, **kwargs):
+        if method == "POST" and url.endswith("/jobs"):
+            return {"id": "ionq-job-1", "status": "ready"}
+        if method == "GET" and url.endswith("/jobs/ionq-job-1"):
+            return {"id": "ionq-job-1", "status": "completed", "qubits": 2, "data": {"histogram": {"0": 0.5, "3": 0.5}}}
+        raise AssertionError(f"Unexpected IonQ request: {method} {url}")
+
+    monkeypatch.setattr(ionq_backend, "_request", _mock_ionq_request)
+    ionq_handle = ionq_backend.submit(bell, shots=200)
+    assert ionq_backend.query_job(ionq_handle.job_id) == JobStatus.COMPLETED
+    ionq_res = ionq_backend.fetch_result(ionq_handle.job_id)
+    assert ionq_res["success"] is True
+    assert set(ionq_res["counts"].keys()) == {"00", "11"}
+
+    # 3. IBM Quantum (mocked qiskit + qiskit_ibm_runtime SamplerV2 end-to-end)
+    class _FakePubResult:
+        data = types.SimpleNamespace(meas=types.SimpleNamespace(get_counts=lambda: {"00": 102, "11": 98}))
+
+    class _FakeIBMJob:
+        def job_id(self):
+            return "ibm-job-1"
+
+        def status(self):
+            return "DONE"
+
+        def result(self):
+            return [_FakePubResult()]
+
+    class _FakeRuntimeService:
+        def __init__(self, **kw):
+            pass
+
+        @staticmethod
+        def save_account(**kw):
+            pass
+
+        def backend(self, name):
+            return types.SimpleNamespace(name=name)
+
+        def job(self, job_id):
+            return _FakeIBMJob()
+
+    fake_qiskit = types.ModuleType("qiskit")
+    fake_qiskit.transpile = lambda qc, *a, **kw: qc
+    fake_ibm_runtime = types.ModuleType("qiskit_ibm_runtime")
+    fake_ibm_runtime.QiskitRuntimeService = _FakeRuntimeService
+    fake_ibm_runtime.SamplerV2 = lambda mode=None: types.SimpleNamespace(run=lambda tqcs, shots=1024: _FakeIBMJob())
+    monkeypatch.setitem(sys.modules, "qiskit", fake_qiskit)
+    monkeypatch.setitem(sys.modules, "qiskit_ibm_runtime", fake_ibm_runtime)
+    monkeypatch.setattr("abirqu.converters.to_qiskit", lambda c: c)
+    ibm_backend = IBMQuantumBackend(credentials=IBMQuantumCredentials(api_token="ibm-mock"))
+    ibm_handle = ibm_backend.submit(bell, shots=200)
+    assert ibm_backend.query_job(ibm_handle.job_id) == JobStatus.COMPLETED
+    ibm_res = ibm_backend.fetch_result(ibm_handle.job_id)
+    assert ibm_res["success"] is True and set(ibm_res["counts"].keys()) == {"00", "11"}
+
+    # 4. AWS Braket (mocked amazon-braket-sdk AwsDevice/AwsQuantumTask end-to-end)
+    class _FakeBraketTask:
+        def __init__(self, task_arn="arn:aws:braket:us-east-1:000:quantum-task/1"):
+            self.id = task_arn
+
+        def state(self):
+            return "COMPLETED"
+
+        def result(self):
+            return types.SimpleNamespace(measurement_counts={"00": 100, "11": 100})
+
+    fake_braket = types.ModuleType("braket")
+    fake_braket_aws = types.ModuleType("braket.aws")
+    fake_braket_aws.AwsDevice = lambda arn: types.SimpleNamespace(run=lambda bc, **kw: _FakeBraketTask())
+    fake_braket_aws.AwsQuantumTask = _FakeBraketTask
+    monkeypatch.setitem(sys.modules, "braket", fake_braket)
+    monkeypatch.setitem(sys.modules, "braket.aws", fake_braket_aws)
+    monkeypatch.setattr("abirqu.converters.to_braket", lambda c: c)
+    aws_backend = AWSBraketBackend(credentials=AWSBraketCredentials(aws_access_key_id="k", aws_secret_access_key="s"))
+    aws_handle = aws_backend.submit(bell, shots=200)
+    assert aws_backend.query_job(aws_handle.job_id) == JobStatus.COMPLETED
+    aws_res = aws_backend.fetch_result(aws_handle.job_id)
+    assert aws_res["success"] is True and set(aws_res["counts"].keys()) == {"00", "11"}
+
+    # 5. Azure Quantum (mocked azure-quantum Workspace + Qiskit bridge end-to-end)
+    class _FakeQkCircuit:
+        def __init__(self, n):
+            pass
+
+        def h(self, q):
+            pass
+
+        def cx(self, c, t):
+            pass
+
+    fake_qiskit.QuantumCircuit = _FakeQkCircuit
+    fake_azure_job = types.SimpleNamespace(
+        id="az-job-1",
+        details=types.SimpleNamespace(status="Succeeded"),
+        get_results=lambda: {"histogram": {"00": 101, "11": 99}},
+    )
+    fake_az = types.ModuleType("azure")
+    fake_az_q = types.ModuleType("azure.quantum")
+    fake_az_q.Workspace = lambda **kw: types.SimpleNamespace(
+        get_targets=lambda provider_id=None: types.SimpleNamespace(submit=lambda tqc, **k: fake_azure_job),
+        get_job=lambda jid: fake_azure_job,
+    )
+    monkeypatch.setitem(sys.modules, "azure", fake_az)
+    monkeypatch.setitem(sys.modules, "azure.quantum", fake_az_q)
+    az_backend = AzureQuantumBackend(
+        credentials=AzureQuantumCredentials(subscription_id="sub", resource_group="rg", workspace_name="ws")
+    )
+    az_handle = az_backend.submit(bell, shots=200)
+    assert az_backend.query_job(az_handle.job_id) == JobStatus.COMPLETED
+    az_res = az_backend.fetch_result(az_handle.job_id)
+    assert az_res["success"] is True and set(az_res["counts"].keys()) == {"00", "11"}
+
+
+def test_provider_support_doc_lists_all_12_truthfully():
+    """Task B4: docs/PROVIDER_SUPPORT.md documents Supported vs Planned for all 12 provider adapters."""
+    doc_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "PROVIDER_SUPPORT.md")
+    with open(doc_path, encoding="utf-8") as fh:
+        content = fh.read()
+    for mod in ["google", "ionq", "ibm", "aws", "azure", "rigetti", "pasqal", "quantinuum", "dwave", "oqc", "quera", "spinq"]:
+        assert f"abirqu.backends.{mod}" in content
+    assert "**0 providers** are currently verified on physical quantum hardware" in content
+    assert "### Supported Adapters (5" in content
+    assert "### Planned Adapters (7" in content
