@@ -102,13 +102,15 @@ jobs:
       with:
         python-version: '3.12'
 
-    - name: Install dependencies
+    - name: Build and install fresh wheel (non-editable)
       run: |
-        pip install -e ".[dev]"
+        python -m pip install --upgrade pip build pytest hypothesis
+        python -m build --wheel
+        pip install dist/*.whl
 
-    - name: Run tutorials (batch 1-100)
+    - name: Run all 205 tutorials on fresh install
       run: |
-        python tests/test_tutorials.py 1 100
+        python -m pytest tests/test_tutorials.py -q
 
   validate-algorithms:
     runs-on: ubuntu-latest

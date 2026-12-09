@@ -139,3 +139,11 @@ def test_tutorials_included_in_built_wheel_and_loadable_from_installed_prefix(tm
     )
     assert check.returncode == 0, f"Installed TutorialsManager failed:\n{check.stdout}\n{check.stderr}"
     assert str(expected_dir) in check.stdout
+
+
+def test_ci_tutorials_job_runs_all_tutorials_from_wheel():
+    from pathlib import Path
+    ci = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "python -m pytest tests/test_tutorials.py" in ci
+    assert "pip install dist/*.whl" in ci
+    assert "tests/test_tutorials.py 1 100" not in ci
