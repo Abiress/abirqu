@@ -89,3 +89,21 @@ def test_grover2_analytic_amplitudes():
     assert abs(sv[1]) < 1e-9
     assert abs(sv[2]) < 1e-9
 
+
+def test_vqe_h2_chemical_accuracy():
+    """VQE on H2 (0.74 A, STO-3G) reproduces FCI energy (-1.137270 Ha) within 0.0016 Ha."""
+    from abirqu.chemistry.vqe_validated import CHEMICAL_ACCURACY, FCI_ENERGY, run_vqe_h2
+
+    energy, history, _ = run_vqe_h2(seed=42)
+    assert len(history) > 0
+    assert abs(energy - FCI_ENERGY) < CHEMICAL_ACCURACY
+
+
+def test_benchmarks_accuracy_doc_present():
+    from pathlib import Path
+
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "BENCHMARKS_ACCURACY.md").read_text(encoding="utf-8")
+    for alg in ("Bell State", "GHZ State", "QFT", "Grover Search", "VQE on H₂"):
+        assert alg in doc
+    assert "1e-9" in doc and "0.0016 Ha" in doc
+

@@ -124,6 +124,9 @@ jobs:
       run: |
         pip install -e ".[dev]"
 
+    - name: Run analytic algorithm benchmark suite with tolerances (Bell, GHZ, QFT, Grover, VQE H2)
+      run: python -m pytest tests/test_analytic_benchmarks.py -v
+
     - name: Validate Grover search
       run: |
         python -c "
