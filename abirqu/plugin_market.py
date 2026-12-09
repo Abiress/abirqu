@@ -21,10 +21,62 @@ class PluginManifest:
     name: str
     version: str
     author: str = "unknown"
+    publisher: str = ""
     description: str = ""
     hooks: Optional[List[str]] = None
     permissions: Optional[List[str]] = None
     trusted: bool = False
+    signature: Optional[str] = None
+    public_key_hex: Optional[str] = None
+
+    def display_publisher(self) -> str:
+        return self.publisher or self.author
+
+
+def _plugin_signing_payload(manifest: PluginManifest, source: str) -> bytes:
+    import hashlib
+    import json
+
+    src_digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    body = {
+        "name": manifest.name,
+        "version": manifest.version,
+        "publisher": manifest.display_publisher(),
+        "permissions": sorted(manifest.permissions or []),
+        "source_sha256": src_digest,
+    }
+    return json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def sign_plugin_source(manifest: PluginManifest, source: str, ed25519_private_key_bytes: bytes) -> str:
+    """Sign a plugin manifest and source hash with a publisher's Ed25519 private key."""
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    priv = Ed25519PrivateKey.from_private_bytes(ed25519_private_key_bytes)
+    pub_bytes = priv.public_key().public_bytes_raw()
+    sig = priv.sign(_plugin_signing_payload(manifest, source))
+    sig_b64 = base64.b64encode(sig).decode("ascii")
+    manifest.signature = sig_b64
+    manifest.public_key_hex = pub_bytes.hex()
+    return sig_b64
+
+
+def verify_plugin_signature(manifest: PluginManifest, source: str) -> bool:
+    """Verify Ed25519 publisher signature on ``manifest`` + ``source``."""
+    import base64
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    if not manifest.signature or not manifest.public_key_hex:
+        return False
+    try:
+        pub = Ed25519PublicKey.from_public_bytes(bytes.fromhex(manifest.public_key_hex))
+        sig = base64.b64decode(manifest.signature, validate=True)
+        pub.verify(sig, _plugin_signing_payload(manifest, source))
+        return True
+    except (InvalidSignature, ValueError):
+        return False
 
 
 class SandboxedNamespace:
@@ -141,10 +193,17 @@ class OutOfProcessPluginHost:
         if not getattr(self.manifest, "trusted", False):
             return {
                 "ok": False,
+                "publisher": self.manifest.display_publisher(),
                 "error": (
                     "Untrusted plugin refused: out-of-process runner provides crash/timeout isolation only, "
                     "not OS sandboxing. Only set trusted=True for audited plugins you trust."
                 ),
+            }
+        if self.manifest.signature is not None and not verify_plugin_signature(self.manifest, self.source):
+            return {
+                "ok": False,
+                "publisher": self.manifest.display_publisher(),
+                "error": f"Plugin signature verification failed for publisher '{self.manifest.display_publisher()}'",
             }
 
         import os
