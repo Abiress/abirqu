@@ -140,7 +140,7 @@ class SandboxedNamespace:
                         raise ImportError(f"import '{name}' is not allowed in sandbox")
                     return __import__(name, *args, **kwargs)
                 safe_builtins["__import__"] = _restricted_import
-            exec(compile(tree, "<sandbox>", "exec"), {"__builtins__": safe_builtins}, self._locals)
+            exec(compile(tree, "<sandbox>", "exec"), {"__builtins__": safe_builtins}, self._locals)  # nosec B102
             return {"success": True}
         except Exception as exc:
             return {"success": False, "error": str(exc)}

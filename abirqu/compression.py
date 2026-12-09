@@ -43,8 +43,10 @@ class NVMeStateMapper:
         self.amplitudes[0] = complex(1, 0)
 
     def open(self):
+        import os
+        import tempfile
         return {
-            "file": "/tmp/state.bin",
+            "file": os.path.join(tempfile.gettempdir(), "state.bin"),
             "total_size": "16 MB" if self.nq <= 10 else "16 PB",
             "mode": "read/write"
         }

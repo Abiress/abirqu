@@ -107,19 +107,21 @@ class JobQueue:
     def update_state(self, job_id: str, state: JobState, result: Dict = None, error: str = None):
         """Update job state."""
         with sqlite3.connect(self.db_path) as conn:
-            updates = {"state": state.value}
-            if state == JobState.RUNNING:
-                updates["started_at"] = time.time()
-            elif state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELED):
-                updates["completed_at"] = time.time()
-            if result:
-                updates["result_data"] = json.dumps(result)
-            if error:
-                updates["error"] = error
-
-            set_clause = ", ".join(f"{k} = ?" for k in updates)
-            values = list(updates.values()) + [job_id]
-            conn.execute(f"UPDATE jobs SET {set_clause} WHERE job_id = ?", values)
+            started_at = time.time() if state == JobState.RUNNING else None
+            completed_at = time.time() if state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELED) else None
+            result_data = json.dumps(result) if result else None
+            conn.execute(
+                """
+                UPDATE jobs
+                SET state = ?,
+                    started_at = COALESCE(?, started_at),
+                    completed_at = COALESCE(?, completed_at),
+                    result_data = COALESCE(?, result_data),
+                    error = COALESCE(?, error)
+                WHERE job_id = ?
+                """,
+                (state.value, started_at, completed_at, result_data, error, job_id),
+            )
 
     def get_job(self, job_id: str) -> Optional[QuantumJob]:
         """Get a job by ID."""

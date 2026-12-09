@@ -397,7 +397,9 @@ Valid gate names: H, X, Y, Z, S, S_DAG, T, T_DAG, RX, RY, RZ, CNOT, CZ, SWAP, TO
             },
         )
 
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        if not req.full_url.startswith("https://"):
+            raise ValueError("Refused non-HTTPS URL")
+        with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
             data = json.loads(resp.read().decode())
 
         content = data["choices"][0]["message"]["content"]
