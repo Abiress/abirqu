@@ -1,27 +1,33 @@
-# AbirQu Security Policy
+# AbirQu Security Policy & Vulnerability Disclosure
+
 Copyright 2026 Abir Maheshwari <abhirsxn@gmail.com>
 Artificial Quantum Dyson Intelligence Pvt Ltd
 
 ## 1. Supported Versions
-| Version | Security Updates |
-|---------|------------------|
-| 2.0.0+  | ✅ Active support |
-| 1.2.x   | ✅ Security fixes |
-| 0.1.0+  | ⚠️ Legacy support |
 
-## 2. Reporting a Vulnerability
-Vulnerabilities can be reported via:
-- Email to Abir Maheshwari at abhirsxn@gmail.com
-- Private GitHub security advisory on the AbirQu repository
+| Version | Security Updates | Notes |
+|---|---|---|
+| `1.3.x` | Supported | Active branch (`ide-v2` release candidate) |
+| `<= 1.2.5` | Unsupported (EOL / Advisories) | **Do NOT use** legacy `1.2.5` PQC stubs in `abirqu.security` or `abirqu.cloud.abir_guard` |
 
-Response timeline:
-- Acknowledgment within 48 hours
-- Initial assessment within 7 days
-- Coordinated disclosure after fix deployment
+## 2. Reporting a Vulnerability (Private Channels)
 
-## 3. Threat Model & Architecture
-For complete details on sandboxing, workspace path traversal prevention, out-of-process plugin isolation, and credential handling, see [docs/SECURITY.md](docs/SECURITY.md).
+Please report security vulnerabilities privately via either channel:
 
-## 4. Prohibited Actions
-- All authorship must be attributed solely to Abir Maheshwari / Artificial Quantum Dyson Intelligence Pvt Ltd.
-- Do not commit secrets, private keys, or plain-text credentials.
+- **Private GitHub Security Advisory (preferred):** https://github.com/Abiress/abirqu/security/advisories/new
+- **Email:** `abhirsxn@gmail.com` (Subject: `[SECURITY] AbirQu Vulnerability Report`)
+
+Do **not** open public GitHub issues or pull requests for undisclosed vulnerabilities.
+
+### Coordinated Disclosure SLA
+- **Acknowledgment:** within 48 hours
+- **Triage & initial assessment:** within 7 days
+- **Coordinated disclosure:** upon release of patched version and advisory
+
+## 3. RFC 9116 Machine-Readable Contact
+
+See [`.well-known/security.txt`](.well-known/security.txt).
+
+## 4. Threat Model & Architecture
+
+For details on workspace path traversal isolation, out-of-process plugin isolation, OS keychain credential storage, and FIPS 203/204/205 PQC integration, see [`docs/SECURITY.md`](docs/SECURITY.md).
