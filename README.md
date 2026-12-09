@@ -615,9 +615,11 @@ Honest listing of areas for improvement:
 
 ---
 
-## Production & Enterprise Features
+## Operational & Local Helpers
 
-### Custom Exception Hierarchy
+See [docs/FEATURE_STATUS.md](docs/FEATURE_STATUS.md) for the complete status table (**Working** / **Partial** / **Disabled** / **Planned**) of every SDK and operational capability. Enterprise features such as **SSO / SAML**, **tamper-evident remote audit logs**, and **air-gapped enterprise licensing** are **Planned** and not yet implemented.
+
+### Custom Exception Hierarchy (Working)
 
 ```python
 from abirqu.exceptions import (
@@ -634,14 +636,14 @@ from abirqu.exceptions import (
 )
 ```
 
-### Logging
+### Logging (Working)
 
 ```python
 from abirqu.logging_config import setup_logging
 setup_logging(level="INFO")
 ```
 
-### Deprecation & API Stability
+### Deprecation & API Stability (Working)
 
 ```python
 from abirqu._deprecated import deprecated, experimental
@@ -653,22 +655,23 @@ def old_function(): pass
 def new_feature(): pass
 ```
 
-### Audit Trail
+### Local Audit Trail (Partial — in-memory / local JSON helper only)
 
 ```python
 from abirqu.quantum_os.audit import AuditLogger
 audit = AuditLogger()
-audit.log_job_submit("job-123", "user@example.com", backend="ibm_brisbane", circuit_name="bell_state")
+audit.log_job_submit("job-123", "user@example.com", backend="abirqu_simulator", circuit_name="bell_state")
 events = audit.get_events(user_id="user@example.com")
+assert len(events) == 1
 ```
 
-### RBAC
+### Local RBAC (Partial — in-memory helper; not server-enforced)
 
 ```python
-from abirqu.quantum_os.rbac import RBACController
+from abirqu.quantum_os.rbac import Permission, RBACController, Role
 rbac = RBACController()
-rbac.check_permission("user@example.com", "job.submit")
-rbac.assign_role("user@example.com", "operator")
+rbac.assign_role("user@example.com", Role.DEVELOPER)
+assert rbac.check_permission("user@example.com", Permission.RUN_CIRCUIT) is True
 ```
 
 ---
