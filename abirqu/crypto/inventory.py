@@ -8,11 +8,14 @@ disallowed after 2035 for quantum-vulnerable public-key algorithms).
 
 from __future__ import annotations
 
+import argparse
+import csv
 import json
 import re
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Pattern, Tuple
+from typing import Any, Dict, List, Optional, Pattern, Sequence, Tuple
 
 _SKIP_DIRS = {".git", "node_modules", "target", "__pycache__", ".venv", "venv", "dist", "build"}
 _SCANNABLE_SUFFIXES = {
@@ -227,3 +230,153 @@ def scan_repository(target_path: str | Path) -> CryptoInventoryReport:
                         )
                     )
     return report.finalize()
+
+
+_PRIORITY_RANK: Dict[str, int] = {
+    "LOW": 1,
+    "MEDIUM": 2,
+    "HIGH": 3,
+    "CRITICAL": 4,
+}
+
+
+def should_fail(report: CryptoInventoryReport, fail_on: Optional[str]) -> bool:
+    """Return True if any finding meets or exceeds ``fail_on`` severity threshold."""
+    if not fail_on:
+        return False
+    threshold = _PRIORITY_RANK.get(fail_on.upper())
+    if threshold is None:
+        raise ValueError(f"Unknown severity threshold: {fail_on!r}")
+    return any(_PRIORITY_RANK.get(f.priority, 0) >= threshold for f in report.findings)
+
+
+def export_csv(report: CryptoInventoryReport, output_path: str | Path) -> Path:
+    """Export inventory findings to CSV."""
+    report.finalize()
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "file",
+        "line",
+        "algorithm",
+        "category",
+        "priority",
+        "nist_ir_8547_status",
+        "recommendation",
+        "evidence",
+    ]
+    with out.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+        writer.writeheader()
+        for f in report.findings:
+            writer.writerow(f.to_dict())
+    return out
+
+
+def _pdf_escape(text: str) -> str:
+    clean = "".join(ch if 32 <= ord(ch) <= 126 else "?" for ch in text)
+    return clean.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def export_pdf(report: CryptoInventoryReport, output_path: str | Path) -> Path:
+    """Export inventory report as a standalone PDF 1.4 document (no external binaries)."""
+    report.finalize()
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    lines: List[str] = [
+        "AbirQu Post-Quantum Cryptography Inventory Report",
+        f"Target: {report.target}",
+        f"Files scanned: {report.files_scanned}  Findings: {len(report.findings)}",
+        "Summary: " + ", ".join(f"{k}={v}" for k, v in report.summary_by_priority.items()),
+        "-" * 78,
+    ]
+    for f in report.findings:
+        lines.append(f"[{f.priority}] {f.algorithm} @ {f.file}:{f.line}")
+        lines.append(f"  NIST IR 8547: {f.nist_ir_8547_status}")
+        lines.append(f"  Action: {f.recommendation[:88]}")
+
+    lines_per_page = 48
+    pages_lines = [lines[i : i + lines_per_page] for i in range(0, max(1, len(lines)), lines_per_page)]
+
+    objects: List[bytes] = []
+    # Obj 1: Catalog, Obj 2: Pages, Obj 3: Helvetica Font
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    page_ids = [4 + 2 * idx for idx in range(len(pages_lines))]
+    kids = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode("ascii"))
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+
+    for idx, page_lines in enumerate(pages_lines):
+        page_obj_id = 4 + 2 * idx
+        content_obj_id = page_obj_id + 1
+        stream_cmds = ["BT", "/F1 9 Tf", "40 760 Td", "14 TL"]
+        for row_idx, row in enumerate(page_lines):
+            if row_idx == 0:
+                stream_cmds.append(f"({_pdf_escape(row)}) Tj")
+            else:
+                stream_cmds.append(f"T* ({_pdf_escape(row)}) Tj")
+        stream_cmds.append("ET")
+        stream_bytes = "\n".join(stream_cmds).encode("ascii")
+
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_obj_id} 0 R >>".encode("ascii")
+        )
+        objects.append(
+            f"<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+            + stream_bytes
+            + b"\nendstream"
+        )
+
+    buf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: List[int] = [0]
+    for obj_id, body in enumerate(objects, start=1):
+        offsets.append(len(buf))
+        buf.extend(f"{obj_id} 0 obj\n".encode("ascii"))
+        buf.extend(body)
+        buf.extend(b"\nendobj\n")
+
+    xref_pos = len(buf)
+    buf.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    buf.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    out.write_bytes(bytes(buf))
+    return out
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="AbirQu PQC Crypto Inventory Scanner")
+    parser.add_argument("target", help="Directory or CycloneDX JSON file to scan")
+    parser.add_argument("--csv", dest="csv_path", help="Write findings to CSV path")
+    parser.add_argument("--pdf", dest="pdf_path", help="Write summary report to PDF path")
+    parser.add_argument("--json", dest="json_path", help="Write full JSON report to path")
+    parser.add_argument(
+        "--fail-on",
+        dest="fail_on",
+        choices=["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+        help="Exit non-zero (code 2) if any finding meets or exceeds this severity",
+    )
+    args = parser.parse_args(argv)
+
+    report = scan_repository(args.target)
+    if args.csv_path:
+        export_csv(report, args.csv_path)
+    if args.pdf_path:
+        export_pdf(report, args.pdf_path)
+    if args.json_path:
+        p = Path(args.json_path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+
+    print(json.dumps(report.summary_by_priority))
+    if should_fail(report, args.fail_on):
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
