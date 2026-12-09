@@ -316,8 +316,25 @@ jobs:
         tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
         /tmp/gitleaks detect --source . --no-git --exit-code 1
 
+  performance-gate:
+    name: Performance Regression Gate
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install dependencies
+      run: pip install -e ".[dev]"
+
+    - name: Run performance regression tests (fail on >25% regression)
+      run: python -m pytest tests/test_phase5_performance.py -v
+
   publish:
-    needs: [test, validate-algorithms, test-bindings]
+    needs: [test, test-tutorials, validate-algorithms, performance-gate, security-scans, test-bindings]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/master' && github.event_name == 'push'
 

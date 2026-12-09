@@ -13,8 +13,10 @@
 | **Cold Start (`server_headless.py`)** | < 3,000 ms | **529.38 ms** median (`[533.66, 482.96, 529.38]` ms) | PASS | Subprocess spawn to `{"event": "ready"}` line over stdio |
 | **20-Qubit Uncached Backend Compile** | < 100 ms | **0.43 ms** median (`[0.66, 0.47, 0.42, 0.41, 0.43]` ms) | PASS | `QuantumServer.handle_request({"action": "compile", "bypass_cache": True, ...})` building `abirqu.Circuit(20)`, running `TranspilerPipeline.transpile()`, and computing DAG depth (`20`) and gate count (`39`) |
 | **25-Qubit Run UI Responsiveness** | Non-blocking (< 100 ms dispatch) | **0.35 ms** median (max **0.50 ms** over 10 runs) | PASS | `execute` enqueues in memory & spawns worker immediately; SQLite persistence runs asynchronously in `_execute_job` (`WAL` mode) |
-| **25-Qubit Statevector Completion** | Background worker | **1,910.94 ms** (~1.91 s) | PASS | Vectorized `NumPySimulator` (`np.moveaxis`) on 25q ($2^{25}$ amplitudes) |
+| **25-Qubit Statevector Completion** | CI ceiling `4.0 s + 25%` (`5.0 s`) | **585 ms** local (`1,910.94 ms` shared CI VM) | PASS | Vectorized `NumPySimulator` (`np.moveaxis`) on 25q ($2^{25}$ amplitudes) |
 | **Peak RSS Memory (25-Qubit Run)** | Reported | **1,603.20 MB** | RECORDED | `resource.getrusage(resource.RUSAGE_SELF).ru_maxrss` |
+
+Automated CI regression checks (`performance-gate` job in `.github/workflows/ci.yml` + `tests/test_phase5_performance.py`) enforce a strict `1.25x` (`+25%`) ceiling above each documented baseline.
 
 ---
 
