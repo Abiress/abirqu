@@ -535,6 +535,7 @@ export interface SatelliteQKDResult {
   planning_estimate_viable: boolean;
   planning_estimate_only: boolean;
   simulation_only?: boolean;
+  unvalidated_against_mission?: boolean;
 }
 export async function runSatelliteQKD(
   params: SatelliteQKDParams,

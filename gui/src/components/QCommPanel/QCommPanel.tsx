@@ -563,7 +563,7 @@ export default function QCommPanel() {
               Results
             </span>
             <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold uppercase">
-              {protocol === 'Satellite QKD' ? 'Simulation · Planning Estimate' : 'PRNG Simulation Only'}
+              {protocol === 'Satellite QKD' ? 'Simulation · Not Validated Against Missions' : 'PRNG Simulation Only'}
             </span>
           </div>
 
@@ -679,7 +679,7 @@ export default function QCommPanel() {
             {protocol === 'E91' && 'Ekert 91 entanglement-based protocol'}
             {protocol === 'CV-QKD' && 'Continuous variable QKD protocol'}
             {protocol === 'DI-QKD' && 'Device-independent QKD protocol'}
-            {protocol === 'Satellite QKD' && 'Satellite-based quantum key distribution'}
+            {protocol === 'Satellite QKD' && 'Satellite QKD link-budget & key-rate planning tool (simulation only; not validated against missions)'}
             {protocol === 'Repeater Chains' && 'Quantum repeater chain protocol'}
             {protocol === 'Quantum Network' && 'Multi-node quantum network protocol'}
           </span>

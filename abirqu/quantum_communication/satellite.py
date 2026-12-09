@@ -31,7 +31,7 @@ class SatelliteLink:
 
 
 @dataclass
-class SatelliteQKDResult:
+class SatelliteLinkBudgetResult:
     """Planning estimate result from satellite optical QKD link simulation."""
     distance_km: float
     channel_loss_db: float
@@ -44,17 +44,21 @@ class SatelliteQKDResult:
     link_budget: Dict[str, float]
     simulation_only: bool = True
     unvalidated_against_mission: bool = True
+    planning_estimate_only: bool = True
 
 
-class SatelliteQKD:
+SatelliteQKDResult = SatelliteLinkBudgetResult
+
+
+class SatelliteLinkBudgetPlanner:
     """
-    Satellite QKD Link-Budget & Planning Simulator (Educational Only).
+    Satellite Link-Budget & Key-Rate Planning Simulator (Simulation Only).
 
-    Simulates optical QKD downlink attenuation via low-earth orbit (LEO) satellites.
-    Not for operational cryptographic key generation.
+    Models optical QKD downlink attenuation via low-earth orbit (LEO) satellites.
+    Unvalidated against empirical mission telemetry; not for operational key generation.
 
     Usage:
-        sat = SatelliteQKD(link=SatelliteLink(altitude_km=500, elevation_deg=90.0))
+        sat = SatelliteLinkBudgetPlanner(link=SatelliteLink(altitude_km=500, elevation_deg=90.0))
         result = sat.simulate(num_pulses=1e6)
         print(f"Key length: {result.key_length} bits")
     """
@@ -139,7 +143,7 @@ class SatelliteQKD:
             'secret_fraction': secret_fraction,
         }
 
-        return SatelliteQKDResult(
+        return SatelliteLinkBudgetResult(
             distance_km=slant_range,
             channel_loss_db=total_loss_db,
             detection_rate=detection_rate,
@@ -217,3 +221,6 @@ class SatelliteQKD:
                 'key_rate': fiber_transmission * self.detector_efficiency * 0.5,
             },
         }
+
+
+SatelliteQKD = SatelliteLinkBudgetPlanner

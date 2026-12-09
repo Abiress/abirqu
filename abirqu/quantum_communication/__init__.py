@@ -32,14 +32,19 @@ from .di_qkd import BellTest, DIQKDProtocol
 from .e91 import E91Protocol, E91Simulator
 from .network import QuantumChannel, QuantumNetwork, QuantumNode
 from .repeaters import QuantumRepeater, RepeaterChain
-from .satellite import SatelliteLink, SatelliteQKD
+from .satellite import (
+    SatelliteLink,
+    SatelliteLinkBudgetPlanner,
+    SatelliteLinkBudgetResult,
+    SatelliteQKD,
+)
 
 __all__ = [
     'BB84Protocol', 'BB84Simulator',
     'E91Protocol', 'E91Simulator',
     'CVQKDProtocol', 'GaussianModulation',
     'DIQKDProtocol', 'BellTest',
-    'SatelliteQKD', 'SatelliteLink',
+    'SatelliteLinkBudgetPlanner', 'SatelliteLinkBudgetResult', 'SatelliteQKD', 'SatelliteLink',
     'QuantumRepeater', 'RepeaterChain',
     'QuantumNetwork', 'QuantumNode', 'QuantumChannel',
 ]

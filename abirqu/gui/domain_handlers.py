@@ -522,14 +522,14 @@ def handle_qcomm_satellite(params: Dict[str, Any]) -> Dict[str, Any]:
       detector_efficiency: float (default 0.9)
       atmospheric_transmission: float (default 0.3)
     """
-    from abirqu.quantum_communication.satellite import SatelliteLink, SatelliteQKD
+    from abirqu.quantum_communication.satellite import SatelliteLink, SatelliteLinkBudgetPlanner
 
     link = SatelliteLink(
         altitude_km=float(params.get("altitude_km", 500)),
         elevation_deg=float(params.get("elevation_deg", 90.0)),
         atmospheric_transmission=float(params.get("atmospheric_transmission", 0.3)),
     )
-    sim = SatelliteQKD(
+    sim = SatelliteLinkBudgetPlanner(
         link=link,
         detector_efficiency=float(params.get("detector_efficiency", 0.9)),
         dark_count_rate=float(params.get("dark_count_rate", 1e-6)),
@@ -547,7 +547,8 @@ def handle_qcomm_satellite(params: Dict[str, Any]) -> Dict[str, Any]:
         "planning_estimate_viable": result.planning_estimate_viable,
         "planning_estimate_only": True,
         "link_budget": result.link_budget,
-        "simulation_only": True,
+        "simulation_only": result.simulation_only,
+        "unvalidated_against_mission": result.unvalidated_against_mission,
         "notice": "Planning and educational simulator only (unvalidated against mission data; use NIST PQC for link protection).",
     })
 

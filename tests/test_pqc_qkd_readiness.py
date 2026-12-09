@@ -179,9 +179,17 @@ def test_gui_pqc_handlers_backed_by_fips_and_keychain():
 
 
 def test_satellite_qkd_handler_realistic_zenith_and_noise_bound():
+    from abirqu.quantum_communication import SatelliteLink, SatelliteLinkBudgetPlanner
+
+    direct_res = SatelliteLinkBudgetPlanner(link=SatelliteLink(altitude_km=500, elevation_deg=90)).simulate(10**9)
+    assert direct_res.simulation_only is True
+    assert direct_res.unvalidated_against_mission is True
+    assert direct_res.planning_estimate_only is True
+
     resp = handle_qcomm_satellite({"altitude_km": 500, "elevation_deg": 90, "num_pulses": 1e9})
     assert "secure" not in resp
     assert resp["simulation_only"] is True
+    assert resp["unvalidated_against_mission"] is True
     assert resp["planning_estimate_only"] is True
     assert resp["distance_km"] == pytest.approx(500.0, abs=1e-6)
     assert resp["channel_loss_db"] < 40.0

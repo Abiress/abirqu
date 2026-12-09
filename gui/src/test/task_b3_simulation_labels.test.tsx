@@ -23,6 +23,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           planning_estimate_viable: true,
           planning_estimate_only: true,
           simulation_only: true,
+          unvalidated_against_mission: true,
         };
       case 'run_qcomm_bb84':
         return {
@@ -76,7 +77,7 @@ describe('Task B3: Simulator-only UI results always show simulation labels', () 
     fireEvent.click(screen.getByRole('button', { name: /Satellite QKD/i }));
     fireEvent.click(screen.getByRole('button', { name: /Run Protocol/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Simulation · Planning Estimate/i)).toBeInTheDocument();
+      expect(screen.getByText(/Simulation · Not Validated Against Missions/i)).toBeInTheDocument();
       expect(screen.getByText(/PLANNING ESTIMATE \(VIABLE\)/i)).toBeInTheDocument();
     });
   });
