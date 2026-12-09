@@ -223,7 +223,7 @@ We provide an honest comparison with major quantum SDKs, focusing on specific ca
 | Fault-tolerant QEC | Surface/Color/Stabilizer codes | Basic |
 | Visual IDE | Built-in | Via third-party tools |
 
-**Key difference**: Qiskit provides production-grade hardware execution with validated backends, while AbirQu offers broader scope including communication, QEC, and domain modules. AbirQu's noise-adaptive compiler is novel; Qiskit's transpiler is more mature for hardware execution.
+**Key difference**: Qiskit provides production hardware execution with validated backends, while AbirQu offers broader scope including communication, QEC, and domain modules. AbirQu's noise-adaptive compiler is novel; Qiskit's transpiler is more mature for hardware execution.
 
 ## 4.2 AbirQu vs Cirq
 

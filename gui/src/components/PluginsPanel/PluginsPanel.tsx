@@ -127,7 +127,7 @@ const INITIAL_PLUGINS: Plugin[] = [
     name: 'Error Mitigation Pro',
     icon: '🛡',
     description: 'Advanced error mitigation for NISQ circuits',
-    fullDescription: 'Production-grade error mitigation suite. Includes zero-noise extrapolation, probabilistic error cancellation, Clifford data regression, and measurement error mitigation. Reduces effective error rates by 2-10x on noisy hardware.',
+    fullDescription: 'Error mitigation suite implementing zero-noise extrapolation, probabilistic error cancellation, Clifford data regression, and measurement error mitigation (validated in simulation).',
     author: 'Quantum Research Labs',
     version: '1.0.0',
     status: 'available',

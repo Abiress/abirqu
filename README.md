@@ -47,7 +47,7 @@
 - **NMR quantum computer** — pulse-level ensemble QC on real molecule registers (chloroform, trichloroethylene, crotonic acid) with J-coupling gate physics, T2 decoherence, and device layout export
 - **6 domain modules** — Chemistry (VQE, Jordan-Wigner/Bravyi-Kitaev), OSINT (graph→Ising optimization), Cryptanalysis (Shor/Grover), Space (HHL solver), Q-PINN (quantum PDE solvers), Agentic orchestration
 - **AI/ML integration** — MCP protocol for AI agents, LLM copilot (template-matching NL→circuit), PyTorch/JAX/TensorFlow quantum layers
-- **Production infrastructure** — SQLite job queue, 4 scheduling policies, cost estimation, RBAC, audit trail, resource estimation
+- **Quantum OS & job tracking (experimental)** — SQLite job queue, 4 scheduling policies, cost estimation, RBAC, audit trail, resource estimation
 - **14-panel desktop IDE** — Circuit editor, Python/QASM editors, file explorer, framework runner, QEC lab, quantum comm, domain modules, security, plugins, NL2Q, settings, Bloch sphere, results, console
 - **8 language bindings** — Python, JavaScript/TypeScript, Go, Java, .NET, Swift, Kotlin, WebAssembly
 - **206 tutorials** — comprehensive learning material from beginner to advanced
@@ -675,7 +675,7 @@ rbac.assign_role("user@example.com", "operator")
 
 ## How This Compares
 
-**AbirQu is a production-grade, full-stack quantum SDK** that covers:
+**AbirQu is an educational & research quantum computing SDK and simulator IDE** that covers:
 
 - **Unified execution** — `QuantumRun` does sampling, estimation, error mitigation, and ML in one call
 - **12 hardware backends** — IBM Quantum, D-Wave, SpinQ, IonQ, Rigetti, Quantinuum, AWS, Azure, Google, Pasqal, OQC, QuEra (mock/sim validated, untested on hardware)

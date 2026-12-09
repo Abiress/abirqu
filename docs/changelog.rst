@@ -4,7 +4,7 @@ Changelog
 Version 1.2.0
 -------------
 
-*Production-grade algorithm hardening + pulse-level control*
+*Algorithm updates and pulse-level control*
 
 **Algorithm Hardening**
 - Shor's algorithm: Full quantum modular exponentiation circuit with controlled modular adder, QFT

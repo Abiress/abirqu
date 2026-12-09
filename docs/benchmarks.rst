@@ -64,4 +64,4 @@ The benchmark suite tests:
 Comparison with other SDKs
 --------------------------
 
-AbirQu focuses on **breadth** (12 backends, 7 communication protocols, 6 domain modules) rather than raw simulation speed. For production-grade hardware execution, consider Qiskit (IBM), Cirq (Google), or Braket (Amazon).
+AbirQu focuses on **breadth** (12 backends, 7 communication protocols, 6 domain modules) rather than raw simulation speed. For production hardware execution, consider Qiskit (IBM), Cirq (Google), or Braket (Amazon).
