@@ -11,7 +11,7 @@ with open("README.md", "r", encoding="utf-8") as f:
 
 setup(
     name="abirqu",
-    version="1.2.5",
+    version="1.3.0",
     author="Abir Maheshwari",
     author_email="abhirsxn@gmail.com",
     license="MIT",

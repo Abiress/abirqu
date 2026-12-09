@@ -2,14 +2,14 @@
   <img src="assets/logo.png" alt="AbirQu Logo" width="320"/>
 </p>
 
-<h1 align="center">AbirQu Quantum SDK v1.2.5</h1>
+<h1 align="center">AbirQu Quantum SDK v1.3.0</h1>
 
 <p align="center">
   <b>Created by Abir Maheshwari</b> &nbsp;|&nbsp; abhirsxn@gmail.com &nbsp;|&nbsp; <a href="https://aqdi.world">aqdi.world</a> &nbsp;|&nbsp; Indian Quantum Mission Support Enabled
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.5-blue?style=for-the-badge" alt="Version"/>
+  <img src="https://img.shields.io/badge/version-1.3.0-blue?style=for-the-badge" alt="Version"/>
   <img src="https://img.shields.io/badge/build-passing-brightgreen?style=for-the-badge" alt="Build"/>
   <img src="https://img.shields.io/badge/tests-800%2B%20PASS-brightgreen?style=for-the-badge" alt="Tests"/>
   <img src="https://img.shields.io/badge/providers-5%20Supported%20%2B%207%20Planned-purple?style=for-the-badge" alt="Providers"/>
@@ -310,9 +310,9 @@ Full-featured quantum IDE built with **Tauri 2.x** (Rust + React + TypeScript). 
 
 | Platform | Installer | Size | Download |
 |----------|-----------|------|----------|
-| Linux (Debian/Ubuntu) | `AbirQu_1.2.5_amd64.deb` | 4.2 MB | [Download](installers/AbirQu_1.2.5_amd64.deb) |
-| Linux (Fedora/RHEL) | `AbirQu-1.2.5-1.x86_64.rpm` | 4.2 MB | [Download](installers/AbirQu-1.2.5-1.x86_64.rpm) |
-| Linux (Universal) | `AbirQu_1.2.5_amd64.AppImage` | 80 MB | [Download](installers/AbirQu_1.2.5_amd64.AppImage) |
+| Linux (Debian/Ubuntu) | `AbirQu_1.3.0_amd64.deb` | ~4 MB | GitHub Releases (unsigned CI build) |
+| Linux (Fedora/RHEL) | `AbirQu-1.3.0-1.x86_64.rpm` | ~4 MB | GitHub Releases (unsigned CI build) |
+| Linux (Universal) | `AbirQu_1.3.0_amd64.AppImage` | ~80 MB | GitHub Releases (unsigned CI build) |
 | Binary (any Linux) | `abirqu-gui` | 14 MB | [Download](installers/abirqu-gui) |
 
 ### All 14 Panels
@@ -328,7 +328,7 @@ Full-featured quantum IDE built with **Tauri 2.x** (Rust + React + TypeScript). 
 | 7 | **QEC Lab** | Code picker (Shor/Steane/Surface/Color/LDPC), encode/decode, syndrome display, magic state distillation |
 | 8 | **Quantum Comm** | BB84/E91/CV-QKD/DI-QKD protocols, CHSH S-value, network topology visual |
 | 9 | **Domain Modules** | Chemistry (VQE), OSINT (graph optimization), Crypto (Shor/Grover), Space (HHL), QPINN, Agentic |
-| 10 | **Security** | Disabled toy PQC notice, BB84 PRNG simulation demo |
+| 10 | **Security** | NIST FIPS 203/204/205 (`ML-KEM`, `ML-DSA`, `SLH-DSA`) via `pqcrypto==1.0.0`, BB84 PRNG simulation demo |
 | 11 | **Plugins** | Marketplace with install/uninstall, search, detail view, config fields |
 | 12 | **Ask Quantum** | 6-step NL2Q pipeline: intent, formalize, synthesize, plan, execute, answer |
 | 13 | **Settings** | General, Simulation, Hardware, Appearance, About tabs |
@@ -358,22 +358,22 @@ npx @tauri-apps/cli build
 
 ```bash
 # Debian/Ubuntu
-sudo dpkg -i AbirQu_1.2.5_amd64.deb
+sudo dpkg -i AbirQu_1.3.0_amd64.deb
 
 # Fedora/RHEL
-sudo rpm -i AbirQu-1.2.5-1.x86_64.rpm
+sudo rpm -i AbirQu-1.3.0-1.x86_64.rpm
 
 # Any Linux (portable)
-chmod +x AbirQu_1.2.5_amd64.AppImage && ./AbirQu_1.2.5_amd64.AppImage
+chmod +x AbirQu_1.3.0_amd64.AppImage && ./AbirQu_1.3.0_amd64.AppImage
 ```
 
 ### Install (Windows)
 
-Download `AbirQu_1.2.5_x64-setup.exe` from [Releases](https://github.com/Abiress/abirqu/releases) and run the installer.
+Download `AbirQu_1.3.0_x64-setup.exe` from [Releases](https://github.com/Abiress/abirqu/releases) and run the installer.
 
 ### Install (macOS)
 
-Download `AbirQu_1.2.5_aarch64.dmg` (Apple Silicon) or `AbirQu_1.2.5_x64.dmg` (Intel) from [Releases](https://github.com/Abiress/abirqu/releases), open the DMG, and drag AbirQu to Applications.
+Download `AbirQu_1.3.0_aarch64.dmg` (Apple Silicon) or `AbirQu_1.3.0_x64.dmg` (Intel) from [Releases](https://github.com/Abiress/abirqu/releases), open the DMG, and drag AbirQu to Applications.
 
 ### Pre-built Binaries
 
@@ -580,6 +580,7 @@ Test Files:
 
 | Version | Date | Key Additions |
 |---------|------|---------------|
+| **v1.3.0** | 2026-12-09 | **NIST PQC + Release Hygiene** — Removed toy PQC/stream-cipher stubs; added `pqcrypto==1.0.0` FIPS 203/204/205 (`ML-KEM`, `ML-DSA`, `SLH-DSA`) + `X25519+ML-KEM` hybrid KEM + `AES-256-GCM` verified against NIST ACVP vectors; OS keychain key storage; honest simulation/provider support matrices (`docs/PROVIDER_SUPPORT.md`, `docs/FEATURE_STATUS.md`). |
 | **v1.2.5** | 2026-10-23 | **NMR Quantum Computer + Bug Fixes** — New `abirqu.nmr` module: pulse-level simulation on real molecule registers (chloroform, trichloroethylene, crotonic acid),RF pulses with B1-derived durations, virtual Z, J-coupling evolution, verified CZ/CNOT/H decompositions, T2 decoherence model, ASCII + HTML device layout export. 19 tests (755→774). Fixed 9 runtime bugs (cloud manager, QEC decoder/patch, expectations, Transpiler QuantumCircuit API, QIR emission, AccessController shadowing). Lazy sqlite3 imports for Pyodide/WASM. 1160 lint fixes. WASM demo Pyodide packaging fix. |
 | **v1.2.4** | 2026-07-15 | **VQE Fix + GUI Overhaul** — Fixed vqe_uccsd/vqe_hardware_efficient `parameters` kwarg bug. SettingsPanel accent color and font size now apply to CSS variables. Library/Hardware panels show clear fallback when server not ready. Hardware sidebar shows active backend details. Plugins panel merges builtin plugins with backend response. Theme-aware colors across all 20+ components (zero hardcoded `border-white/5`). PythonBridge BufReader fix. All 10 backend actions verified. |
 | **v1.2.2** | 2026-07-13 | **GUI Fully Wired** — All 14 panels use real SDK backend (no mock data). ExplorerPanel filesystem, PluginsPanel real listing, Console job polling, QCommPanel/DomainPanel error states, SecurityPanel key passing, BlochSphere multi-qubit fix, TTN bug fix. |

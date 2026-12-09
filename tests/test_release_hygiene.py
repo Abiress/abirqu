@@ -45,3 +45,16 @@ def test_a3_consistent_owner_and_copyright():
     docs_sec = (ROOT / "docs" / "SECURITY.md").read_text(encoding="utf-8")
     assert owner in sec and company in sec
     assert owner in docs_sec and company in docs_sec
+
+
+def test_a4_version_consistency_across_all_manifests():
+    import abirqu
+    expected = abirqu.__version__
+    assert expected == "1.3.0"
+    assert f'version = "{expected}"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'version="{expected}"' in (ROOT / "setup.py").read_text(encoding="utf-8")
+    assert f'version = "{expected}"' in (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    assert json.loads((ROOT / "gui" / "package.json").read_text(encoding="utf-8"))["version"] == expected
+    assert json.loads((ROOT / "gui" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["version"] == expected
+    assert f'version = "{expected}"' in (ROOT / "gui" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+    assert f"[{expected}]" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")

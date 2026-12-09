@@ -2,10 +2,10 @@
 
 from packaging.version import Version as _Version
 
-__version__ = "1.2.5"
+__version__ = "1.3.0"
 __author__ = "Abir Maheshwari"
 __email__ = "abhirsxn@gmail.com"
-__url__ = "https://github.com/abirqu/abirqu"
+__url__ = "https://github.com/Abiress/abirqu"
 
 # Experimental markers — hardware backends beyond IBM are experimental
 # and may change or be removed without following the standard deprecation

@@ -1,6 +1,6 @@
 [package]
 name = "abirqu-gui"
-version = "1.2.5"
+version = "1.3.0"
 edition = "2021"
 authors = ["Abir Maheshwari <abhirsxn@gmail.com>"]
 license = "MIT"

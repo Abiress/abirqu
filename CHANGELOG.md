@@ -2,7 +2,18 @@
 
 All notable changes to **AbirQu** and **AbirQu Studio IDE** are documented in this file.
 
-## [1.2.5] - 2026-12-08 (`ide-v2`)
+## [1.3.0] - 2026-12-09 (`ide-v2`)
+
+### Security & Cryptography
+- Replaced all toy PQC and custom hash-stream stubs in `abirqu.security`, `abirqu.cloud.abir_guard`, and `abirqu.internet` with standards-compliant NIST FIPS 203 (`ML-KEM`), FIPS 204 (`ML-DSA`), and FIPS 205 (`SLH-DSA`) via pinned `pqcrypto==1.0.0`, paired with HKDF-SHA256 + `AES-256-GCM` via `cryptography`.
+- Added official NIST ACVP vector tests (`tests/test_nist_acvp_vectors.py`), comprehensive negative crypto tests (`tests/test_pqc_negative.py`), `X25519+ML-KEM` hybrid KEM and algorithm-agility registry (`abirqu/crypto/agility.py`), OS keychain leakage checks (`tests/test_key_storage_hygiene.py`), CSPRNG policy checks (`tests/test_crypto_rng_policy.py`), and a CI static AST check banning custom hash-based crypto (`tests/test_no_custom_hash_crypto.py`).
+
+### Documentation & Honesty Audit
+- Unified copyright and legal owner metadata (`Abir Maheshwari` / `Artificial Quantum Dyson Intelligence Pvt Ltd`) across all manifests and `LICENSE`.
+- Added automated claim-honesty tests (`tests/test_honesty_claims.py`), verified feature status table (`docs/FEATURE_STATUS.md`), and honest provider classification (`docs/PROVIDER_SUPPORT.md`).
+- Added visible `Simulation` labels across all simulator-only UI results (`FrameworkPanel`, `QCommPanel`, `SecurityPanel`, `MeasurementResults`, `DomainPanel`) and surfaced errors instead of fabricated fallback values.
+
+## [1.2.5] - 2026-10-23 (`ide-v2`)
 
 ### Added
 - **IDE Protocol & Baseline (`Phase 0`)**:

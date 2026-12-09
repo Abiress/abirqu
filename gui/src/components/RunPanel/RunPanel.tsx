@@ -80,7 +80,7 @@ export default function RunPanel() {
                 simulator,
                 shots,
                 seed: seedVal,
-                versions: { sdk: '1.2.5', gui: '1.2.5' },
+                versions: { sdk: '1.3.0', gui: '1.3.0' },
                 circuit,
                 noise: noiseConfig.enabled ? noiseConfig : undefined,
                 counts: results.counts,
