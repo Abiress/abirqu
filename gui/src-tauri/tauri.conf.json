@@ -29,6 +29,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Artificial Quantum Dyson Intelligence Pvt Ltd",
+    "copyright": "Copyright (c) 2026 Abir Maheshwari / Artificial Quantum Dyson Intelligence Pvt Ltd",
     "resources": {
       "resources/python": "python"
     },

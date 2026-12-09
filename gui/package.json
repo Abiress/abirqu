@@ -1,6 +1,8 @@
 {
   "name": "abirqu-gui",
   "version": "1.2.5",
+  "author": "Abir Maheshwari <abhirsxn@gmail.com> (Artificial Quantum Dyson Intelligence Pvt Ltd)",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

@@ -2,6 +2,9 @@
 name = "abirqu-gui"
 version = "1.2.5"
 edition = "2021"
+authors = ["Abir Maheshwari <abhirsxn@gmail.com>"]
+license = "MIT"
+description = "AbirQu Studio desktop IDE"
 
 [dependencies]
 tauri = { version = "2", features = [] }

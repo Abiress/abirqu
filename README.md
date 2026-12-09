@@ -741,5 +741,5 @@ rbac.assign_role("user@example.com", "operator")
 
 ---
 
-**2026 Abir Maheshwari — [Artificial Quantum Dyson Intelligence](https://aqdi.world), Biro Labs**
+**2026 Abir Maheshwari — [Artificial Quantum Dyson Intelligence Pvt Ltd](https://aqdi.world)**
 **Made in India, for the World.**

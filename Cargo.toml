@@ -3,9 +3,9 @@ name = "abirqu-core"
 version = "1.2.5"
 edition = "2021"
 authors = ["Abir Maheshwari <abhirsxn@gmail.com>"]
-description = "High-performance Rust core for AbirQu Quantum SDK - Beat Qiskit & Cirq"
+description = "Rust core simulator for AbirQu Quantum SDK"
 license = "MIT"
-repository = "https://github.com/abirmaheshwari/abirqu"
+repository = "https://github.com/Abiress/abirqu"
 keywords = ["quantum", "quantum-computing", "simulation", "qiskit-alternative"]
 categories = ["science"]
 
